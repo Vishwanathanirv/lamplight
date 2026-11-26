@@ -19,10 +19,10 @@ Every device on a floor plan of your home, ranked by what to fix tonight, with t
 ## Data (browser only, localStorage)
 | Key | Holds |
 | --- | --- |
-| scans | parsed scan reports (devices, services, issues) |
-| places | user-set name and room per device (by MAC) |
-| done | issues ticked off |
-| view | house plan or table |
+| lamplight-scans-v* | parsed scan reports (devices, services, issues) |
+| lamplight-places-v* | user-set name and room per device (by MAC) |
+| lamplight-done-v* | issues ticked off |
+| lamplight-view | house plan or table |
 
 No server, no account, no upload.
 
