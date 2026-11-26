@@ -13,12 +13,10 @@ import { Palette, type Action } from "./palette";
 import { ReportPage } from "./report";
 import { DeviceTable } from "./table";
 import { MapView, type MapHandle } from "./MapView";
-import { Atom } from "./atom";
 import { FloorPlan, layout, planHeight, W } from "./plan";
 import { NetworkSheet } from "./network";
 import { ScansSheet } from "./run";
-import { ChangesSheet, DeviceRow, HomeSheet, HowSheet } from "./sheets";
-import { Briefing, useBriefing } from "./intro";
+import { ChangesSheet, DeviceRow, HomeSheet } from "./sheets";
 
 const useMedia = (q: string) =>
   useSyncExternalStore(
@@ -56,15 +54,15 @@ function App() {
   const { report, isNew } = useHome();
   const lv = useLive();
   const presence = usePresence();
-  const [view, setViewState] = useState<"map" | "atom" | "table">(() => {
+  const [view, setViewState] = useState<"map" | "table">(() => {
     try {
       const v = localStorage.getItem("lamplight-view");
-      return v === "map" || v === "table" ? v : "atom";
+      return v === "table" ? v : "map";
     } catch {
-      return "atom";
+      return "map";
     }
   });
-  const setView = (v: "map" | "atom" | "table") => {
+  const setView = (v: "map" | "table") => {
     setViewState(v);
     try {
       localStorage.setItem("lamplight-view", v);
@@ -73,7 +71,6 @@ function App() {
     }
   };
   const [palette, setPalette] = useState(false);
-  const [briefing, setBriefing] = useBriefing();
   const places = usePlaces();
   const done = useDone();
   const [params] = useSearchParams();
@@ -142,7 +139,6 @@ function App() {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (briefing) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((x) => !x);
@@ -178,7 +174,6 @@ function App() {
   else if (page === "/changes") body = <ChangesSheet onClose={close} onPick={pick} />;
   else if (page === "/scans") body = <ScansSheet onClose={close} />;
   else if (page === "/network") body = <NetworkSheet onClose={close} onPick={pick} />;
-  else if (page === "/how") body = <HowSheet onClose={close} onPick={pick} />;
   else if (page === "/live") body = <LiveSheet onClose={close} onPick={pick} />;
   else if (matches)
     body = (
@@ -256,19 +251,13 @@ function App() {
     </div>
   );
 
-  // Try it: the riskiest device in the home, opened on the plan.
-  const worst = [...report.devices].sort((a, b) => (b.worst ? SEVERITY_RANK[b.worst] : -1) - (a.worst ? SEVERITY_RANK[a.worst] : -1))[0];
 
   return (
     <>
-    <div className="relative h-dvh overflow-hidden" inert={briefing}>
-      {view === "atom" ? (
-        <Atom mapRef={map} insets={insets} devices={report.devices} gateway={report.scan.gateway} selected={selected} onPick={pick} worstOf={worstOf} isNew={isNew} dim={(d) => !!hit && !hit.has(d.ip)} onNucleus={() => navigate("/network")} />
-      ) : (
-        <MapView ref={map} w={W + 24} h={height} insets={insets}>
-          <FloorPlan devices={report.devices} selected={selected} onSelect={pick} isNew={isNew} worstOf={worstOf} open={(d) => leftOf(d).length} dim={(d) => !!hit && !hit.has(d.ip)} away={(d) => !!presence?.[keyOf(d)] && !presence[keyOf(d)].online} />
-        </MapView>
-      )}
+    <div className="relative h-dvh overflow-hidden">
+      <MapView ref={map} w={W + 24} h={height} insets={insets}>
+        <FloorPlan devices={report.devices} selected={selected} onSelect={pick} isNew={isNew} worstOf={worstOf} open={(d) => leftOf(d).length} dim={(d) => !!hit && !hit.has(d.ip)} away={(d) => !!presence?.[keyOf(d)] && !presence[keyOf(d)].online} />
+      </MapView>
 
       {view === "table" && (
         <section data-ui aria-label="All devices" className={`glass rise absolute z-[15] rounded-2xl ${wide ? "bottom-3 left-[408px] right-[4.5rem] top-3" : "inset-x-3 top-[7.25rem]"}`} style={{ background: "var(--panel)", ...(wide ? {} : { bottom: sheetH + 8 }) }}>
@@ -308,14 +297,11 @@ function App() {
             { id: "network", t: "Your network", hint: "grade internet speed router doors upnp", run: () => navigate("/network") },
             { id: "report", t: "Security report (print or PDF)", hint: "report pdf share print cve", run: () => navigate("/report") },
             { id: "v-map", t: "Show the house plan", hint: "map rooms", run: () => setView("map") },
-            { id: "v-atom", t: "Show the universe view", hint: "atom graph galaxy stars constellation space", run: () => setView("atom") },
             { id: "v-table", t: "Show all devices as a table", hint: "list csv sort", run: () => setView("table") },
             { id: "scan", t: "Scan your home", hint: "commands terminal cmd", run: () => navigate("/scans") },
             { id: "changes", t: "What changed", hint: "joined compare", run: () => navigate("/changes") },
             { id: "fit", t: "Show the whole house", hint: "zoom fit", run: () => map.current?.fit() },
             ...FILTERS.map((f) => ({ id: `f-${f.id}`, t: `Show only: ${f.t}`, hint: "filter", run: () => setFilter(f.id) })),
-            { id: "how", t: "How it works", hint: "help walkthrough", run: () => navigate("/how") },
-            { id: "idea", t: "What is Lamplight?", hint: "idea about intro", run: () => setBriefing(true) },
           ] satisfies Action[]
         }
       />
@@ -333,11 +319,6 @@ function App() {
       {wide && (
         <button data-ui onClick={() => setPalette(true)} className="glass absolute right-[4.5rem] top-[3.75rem] z-10 flex h-9 items-center gap-2 rounded-full px-3 text-[12.5px] font-semibold text-muted hover:text-ink" aria-label="Go to anything (Ctrl K)">
           Go to <span className="rounded-md border border-line px-1.5 font-mono text-[11px]">Ctrl K</span>
-        </button>
-      )}
-      {wide && (
-        <button data-ui onClick={() => setBriefing(true)} className="glass absolute right-[4.5rem] top-[6.5rem] z-10 flex h-9 items-center rounded-full px-3 text-[12.5px] font-semibold text-muted hover:text-ink">
-          What is Lamplight?
         </button>
       )}
       <div data-ui className={`absolute right-3 z-10 flex flex-col gap-2 ${wide ? "top-3" : "top-[7.5rem]"}`}>
@@ -360,7 +341,6 @@ function App() {
           {(
             [
               ["map", "House plan", "M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"],
-              ["atom", "Universe", "M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 3a16 7 0 0 0 0 18M12 3a16 7 0 0 1 0 18M4 7.5a16 7 60 0 0 16 9M4 16.5a16 7 60 0 1 16-9"],
               ["table", "Table", "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14"],
             ] as const
           ).map(([v, label, d]) => (
@@ -456,23 +436,6 @@ function App() {
         </>
       )}
     </div>
-    {briefing && (
-      <Briefing
-        onClose={() => setBriefing(false)}
-        onTry={() => {
-          setBriefing(false);
-          if (worst) pick(worst.ip);
-        }}
-        onHow={() => {
-          setBriefing(false);
-          navigate("/how");
-        }}
-        onScan={() => {
-          setBriefing(false);
-          navigate("/scans");
-        }}
-      />
-    )}
     </>
   );
 }

@@ -6,37 +6,19 @@ const details = (page: Page) => page.getByRole("region", { name: "Details" });
 // Every flow runs under the production Content-Security-Policy (the preview server sends
 // vercel.json's headers); anything it blocks fails the test.
 const blocked = new WeakMap<Page, string[]>();
-test.beforeEach(async ({ page }, info) => {
+test.beforeEach(async ({ page }) => {
   const list: string[] = [];
   blocked.set(page, list);
   page.on("console", (m) => /Content.Security.Policy|Refused to/i.test(m.text()) && list.push(m.text()));
-  // Returning visitors have seen the first-visit briefing; it has its own tests below.
-  if (!info.title.startsWith("first visit")) await page.addInitScript(() => localStorage.setItem("lamplight-briefed", "1"));
 });
 test.afterEach(({ page }) => expect(blocked.get(page) ?? []).toEqual([]));
 
-test("first visit: the idea, then tonight's worst problem in one click", async ({ page }) => {
+test("the example home is labelled as made up and leads to scanning your own", async ({ page }) => {
   await page.goto("/");
-  const briefing = page.getByRole("dialog", { name: /which one to fix tonight/ });
-  await expect(briefing).toBeVisible();
-  await expect(briefing.getByRole("button", { name: "Show me tonight's worst problem →" })).toBeFocused();
-  await briefing.getByRole("button", { name: "Show me tonight's worst problem →" }).click();
-  await expect(briefing).toBeHidden();
-  await expect(page).toHaveURL(/\?device=/);
-  await page.reload();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-test("how it works follows one device from this scan through every step", async ({ page }) => {
-  await page.goto("/how");
-  const steps = page.getByRole("list", { name: "Steps" });
-  await expect(page.getByText(/^Found at /).first()).toBeVisible();
-  await steps.getByRole("button", { name: /Working out what each one is/ }).click();
-  await expect(page.getByText(/made by|a guess|likely|sure/).first()).toBeVisible();
-  await steps.getByRole("button", { name: /Deciding what matters/ }).click();
-  await steps.getByRole("button", { name: /Proving the worst ones/ }).click();
-  await page.getByRole("button", { name: "Open this device →" }).click();
-  await expect(page).toHaveURL(/\?device=/);
+  await expect(page.getByText("Made-up example home")).toBeVisible();
+  await page.getByRole("button", { name: "Scan yours →" }).click();
+  await expect(page).toHaveURL(/\/scans$/);
 });
 
 test("the site is served with strict security headers", async ({ page }) => {
@@ -223,11 +205,9 @@ test("in live mode, a camera's snapshot shows right in the app", async ({ page }
   await expect(details(page).getByRole("link", { name: "http://192.168.1.30:80", exact: true })).toHaveAttribute("href", "http://192.168.1.30:80/");
 });
 
-test("the universe view draws the network and opens a device, with friendly names", async ({ page }) => {
+test("the table names cheap gadgets by what they are", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /devices are home/ })).toBeVisible();
-  await page.getByRole("button", { name: "Universe", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Your network as an atom" })).toBeVisible();
   // Cheap IoT is named by what it is, not the chip maker.
   await page.getByRole("button", { name: "Table", exact: true }).click();
   const table = page.getByRole("region", { name: "All devices" });

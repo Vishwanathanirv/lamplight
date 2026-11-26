@@ -7,7 +7,7 @@
 **Who it's for.** The person who looks after the family Wi-Fi, not a security engineer.
 
 **Why it's different.**
-- **A picture, not a port list.** Your home is a night sky (the router is the bright core, every device a star) or a floor plan of your house. Risky devices burn amber or red, unknown ones wait on the doorstep, and every fix comes in plain English with a "tonight / this week" urgency.
+- **A picture, not a port list.** Your home is a floor plan of your house, with every device in the room it lives in. Risky devices burn amber or red, unknown ones wait on the doorstep, and every fix comes in plain English with a "tonight / this week" urgency.
 - **Nothing leaves your computer.** The scanner is one dependency-free file that serves the whole app from `127.0.0.1`. Scan data sits behind a per-session key, the page refuses DNS-rebinding, and no other website can read it.
 - **Proves, doesn't guess.** Read-only checks confirm the worst problems (a camera stream with no password, anonymous FTP, SMBv1) and mark them **Checked**; version-based CVE matches are marked **Possible**.
 
@@ -19,7 +19,7 @@
 | Home headline on screen | 224 ms | 710 ms |
 | Transferred on first visit | 533 KB | 533 KB |
 
-The app's JavaScript is 139 KB gzipped; the vendor table behind it covers 40,497 MAC prefixes from the IEEE registry. 65 unit tests and 12 end-to-end tests run on every push, the end-to-end ones under the production Content-Security-Policy.
+The app's JavaScript is 131 KB gzipped; the vendor table behind it covers 40,497 MAC prefixes from the IEEE registry. 65 unit tests and 13 end-to-end tests run on every push, the end-to-end ones under the production Content-Security-Policy.
 
 ## What it is
 
@@ -55,15 +55,12 @@ Many homes now have more than a dozen connected devices, and few people could na
 - **Checks how your Wi-Fi is locked.** It asks your own computer whether the Wi-Fi uses WPA3, WPA2, the old WPA, WEP or no password, and says what to change.
 - **Links slowdowns to devices.** In live mode, when the internet suddenly gets much slower than usual, it says so and names the device that joined just before.
 - **No command line needed.** You download one tiny launcher (built in your browser, pointed at your own site). Double-click it: the first run fetches the scanner itself, finds your network, scans, and opens the site. No typing, and nothing to lose track of. The terminal commands are still there for anyone who wants them.
-- **A universe view (the default).** The home opens as a little universe you fly around: your router is a glowing arc-reactor core, and every device is a star scattered through space in loose constellations of its own kind, each kind its own colour, with its real name under it when it shared one. Devices that need attention burn amber or red and send packets of data to the core. Drag to fly, pinch or scroll to zoom, hover any star for what it is and what it's doing. The house plan and table are a tap away.
-- **Finds things fast.** Search by name, maker, room, address or problem ("camera", "kitchen", "telnet"), or tap a filter like *Needs you tonight* or *To identify*. Everything else on the plan fades out. Ctrl K jumps to any device or action, and a table view lists every device side by side, sortable and downloadable as CSV.
+- **Finds things fast.** Search by name, maker, room, address or problem ("camera", "kitchen", "telnet"), or tap a filter like Needs you tonight or To identify. Everything else on the plan fades out. Ctrl K jumps to any device or action, and a table view lists every device side by side, sortable and downloadable as CSV.
 - **Notices change.** Compare two scans to see who joined, who left, and what started answering. The scanner exits with code 1 when a new device joins, so a nightly cron job can email you.
 
 ![A device opened](docs/screenshots/device.png)
 
 ![The printable security report](docs/screenshots/report.png)
-
-![The universe view: the router at the core, devices scattered in constellations by kind](docs/screenshots/atom.png)
 
 ![Live mode: who comes and goes, and the connection, as it happens](docs/screenshots/live.png)
 
@@ -75,9 +72,7 @@ Many homes now have more than a dozen connected devices, and few people could na
 
 ![On a phone](docs/screenshots/mobile.png)
 
-## Try it
-
-On the first visit a short briefing explains the idea over the example home; **Show me tonight's worst problem** opens the riskiest device on the plan, and **What is Lamplight?** (or the Ctrl K menu) brings it back. **How it works** follows one device from the current scan through the four steps (finding it, working out what it is, deciding what matters, proving the worst problems) with that device's real data at each step.
+## Your own home
 
 The live demo shows a made-up family home scanned twice, a week apart. Since then, an Android TV box has joined with debugging left on, the NAS has started serving FTP, and an unidentified phone is on the doorstep. The demo goes through the same nmap parser as a real scan.
 
@@ -167,7 +162,7 @@ Requires Node 22.13+.
 ```bash
 npm install
 npm run dev          # the site on :5173
-npm test             # 57 unit tests: parsers, vendor lookup, classification, checks, safe probes, the scanner and its built-in app
+npm test             # 65 unit tests: parsers, vendor lookup, classification, checks, safe probes, the scanner and its built-in app
 npm run test:e2e     # browser tests (Playwright)
 npm run build        # the site and scanner/lamplight.cjs
 ```
