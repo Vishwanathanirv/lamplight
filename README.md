@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/kon.svg" width="100%" alt="Lamplight. A plush orange lion in headphones and sunglasses panics, changes into a robed swordsman and slashes the hollows breaking out of the sky.">
-</p>
-
 # Lamplight · Who's on your home network
 
 **[Live demo →](https://home-network-guardian.vercel.app)** (a synthetic example home; nothing to install)
