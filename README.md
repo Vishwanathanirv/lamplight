@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/kon.svg" width="100%" alt="Lamplight: Who is on your home network. A plush lion in a black robe, headphones and sunglasses.">
+</p>
+
 # Lamplight · Who's on your home network
 
 **[Live demo →](https://home-network-guardian.vercel.app)** (a synthetic example home; nothing to install)
