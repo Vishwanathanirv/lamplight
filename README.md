@@ -180,6 +180,13 @@ Import the repository into Vercel. `vercel.json` builds the static site; everyth
 - Devices that ignore connections (most phones) show up with nothing open. That is good for them, but it also means less to identify them by.
 - It looks at your network from inside. What your router exposes to the internet needs a check from outside, or a look at its port-forwarding settings.
 - Device type is a weighted guess from public clues. Each device shows which clues were used, and you can correct the room and name.
+- A device that ignores every connection can only be seen through the ARP table and name replies, so it is identified less well.
+- Routers can lie: the internet address, port forwards and DNS answers come from the router and are taken as given.
+- Page fetches from devices skip certificate checks, because home devices use self-signed certificates. See [SECURITY.md](SECURITY.md).
+
+## Why TypeScript
+
+The scanner, the checks and the site share one core package, so the rules that grade a device in the browser are the same code that runs in the scanner. The scanner is bundled into a single file with no dependencies, which means one fingerprint to verify and nothing else to install. Strict types keep the device, port and finding shapes identical across the scanner, the saved scan files and the site.
 
 ## Tech stack
 
