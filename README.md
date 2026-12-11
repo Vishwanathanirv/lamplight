@@ -4,6 +4,16 @@ Scans your home network, puts every device on a floor plan of your house, and li
 
 Live: https://home-network-guardian.vercel.app (a made-up home)
 
+## What it does
+
+- Finds every device on your network and puts it in the room it lives in, on a floor plan
+- Marks risky devices amber or red, and leaves unknown ones on the doorstep
+- Lists what to fix in plain words, with "tonight" or "this week"
+- Confirms the worst problems with read-only checks, like a camera stream with no password or anonymous FTP
+- Marks version-based CVE matches as possible, not proven
+- Shows what changed between two scans
+- Also reads nmap output or `arp -a`
+
 ## Run
 
 ```
@@ -19,13 +29,5 @@ node scanner/lamplight.cjs scan
 ```
 
 Needs Node 22.13 or newer.
-
-## Limits
-
-- A website can't see your home network, so the scan has to run on a computer in the house.
-- It doesn't test passwords. It tells you where a default one is likely to matter.
-- Device type is a weighted guess from public clues. You can correct it.
-- It looks from the inside. What your router exposes to the internet needs a check from outside.
-- Page fetches from devices skip certificate checks, because home devices use self-signed ones.
 
 MIT.
