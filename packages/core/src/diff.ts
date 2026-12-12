@@ -1,4 +1,6 @@
-import type { Device, Scan } from "./types";
+import type { DeviceReport, Report } from "./checks";
+import type { Device, Issue, Scan } from "./types";
+import { keyOf } from "./zones";
 
 export type Change =
   | { type: "joined"; device: Device }
@@ -35,4 +37,15 @@ export function compare(before: Scan, after: Scan): Change[] {
   }
   for (const [k, d] of old) if (!now.has(k)) out.push({ type: "left", device: d });
   return out;
+}
+
+export type ReportChange = { appeared: Issue[]; resolved: Issue[] };
+
+/** Which problems are new since the earlier scan, and which have gone: the proof that a fix worked. */
+export function compareReports(before: Report, after: Report): ReportChange {
+  const key = (d: DeviceReport | undefined, i: Issue) => `${d ? keyOf(d) : "network"}|${i.id}|${i.port ?? ""}`;
+  const list = (r: Report) => [...r.devices.flatMap((d) => d.issues.map((i) => [key(d, i), i, d] as const)), ...r.network.map((i) => [key(undefined, i), i, undefined] as const)].filter(([, i]) => i.severity !== "info");
+  const was = new Map(list(before).map(([k, i]) => [k, i]));
+  const is = new Map(list(after).map(([k, i]) => [k, i]));
+  return { appeared: [...is].filter(([k]) => !was.has(k)).map(([, i]) => i), resolved: [...was].filter(([k]) => !is.has(k)).map(([, i]) => i) };
 }

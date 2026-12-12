@@ -9,8 +9,13 @@ export type Port = {
   banner?: string;
 };
 
+/** Which network a device sits on: the main one, the guest network, or a separate network for smart gadgets. */
+export type Zone = "main" | "guest" | "iot";
+
 export type Device = {
   ip: string;
+  /** The network it sits on, when the scan says (a simulated home does). The site lets you change it. */
+  zone?: Zone;
   mac?: string;
   /** Vendor from the scan itself (nmap includes one). The OUI table fills it in otherwise. */
   vendor?: string;

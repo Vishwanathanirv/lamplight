@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { KIND_NAME, serviceName, type DeviceReport, type Issue } from "@lamplight/core";
-import { activity, displayName, gradeOf, issueKey, keyOf, place, roomFor, ROOMS, scoreOf, toggleDone, useDone, useHistory, usePlaces } from "./lib";
-import { toneOf } from "./plan";
+import { blastRadius, KIND_NAME, serviceName, ZONE_NAME, type DeviceReport, type Issue, type Zone } from "@lamplight/core";
+import { activity, displayName, gradeOf, issueKey, keyOf, place, scoreOf, toggleDone, useDone, useHistory, useHome, usePlaces, useZones } from "./lib";
+import { CopyButton } from "./fixguide";
+import { toneOf } from "./icons";
 import { LiveView } from "./liveview";
 import { Check, Glyph, Section, Steps, SubHeader, WHEN } from "./sheets";
 
@@ -73,26 +74,6 @@ export function ScoreRing({ score, size = 56 }: { score: number; size?: number }
   );
 }
 
-function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
-  const [ok, setOk] = useState(false);
-  return (
-    <button
-      className="rounded-full bg-[color-mix(in_oklab,var(--ink)_9%,transparent)] px-3 py-1 text-[12.5px] font-semibold hover:text-accent"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setOk(true);
-          setTimeout(() => setOk(false), 1300);
-        } catch {
-          /* clipboard blocked */
-        }
-      }}
-    >
-      {ok ? "Copied" : label}
-    </button>
-  );
-}
-
 const CONFIDENCE = { sure: 3, likely: 2, guess: 1 } as const;
 
 export function DeviceSheet({ d, isNew, onClose }: { d: DeviceReport; isNew: boolean; onClose: () => void }) {
@@ -100,7 +81,11 @@ export function DeviceSheet({ d, isNew, onClose }: { d: DeviceReport; isNew: boo
   const done = useDone();
   const history = useHistory(d);
   const saved = places[keyOf(d)];
-  const room = roomFor(d, saved);
+  const { report } = useHome();
+  const { zones, setZone } = useZones(report.devices);
+  const zone: Zone = zones[keyOf(d)] ?? d.zone ?? "main";
+  const blast = blastRadius(report.devices, d.ip, zones, report.scan.gateway);
+  const named = (ips: string[]) => ips.map((ip) => report.devices.find((x) => x.ip === ip)).filter((x): x is DeviceReport => !!x).map((x) => displayName(x, places[keyOf(x)]));
   const info = d.details ?? {};
   const issues = d.issues.filter((i) => i.severity !== "info");
   const notes = d.issues.filter((i) => i.severity === "info");
@@ -181,17 +166,50 @@ export function DeviceSheet({ d, isNew, onClose }: { d: DeviceReport; isNew: boo
               <input className="field mt-1 py-1.5 text-[15px] font-normal text-ink" defaultValue={saved?.name ?? ""} placeholder={displayName(d)} onBlur={(e) => place(keyOf(d), { name: e.target.value.trim() || undefined })} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
             </label>
             <label className="text-[13px] font-semibold text-muted">
-              Room
-              <select className="field mt-1 py-1.5 text-[15px] font-normal text-ink" value={room ?? "doorstep"} onChange={(e) => place(keyOf(d), { room: e.target.value })}>
-                {ROOMS.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
+              Tag
+              <input className="field mt-1 py-1.5 text-[15px] font-normal text-ink" list="tags" defaultValue={saved?.tag ?? ""} placeholder="Desk, Hall, Lab" onBlur={(e) => place(keyOf(d), { tag: e.target.value.trim() })} />
+              <datalist id="tags">
+                {["Desk", "Hall", "Guest", "Lab", "Living room", "Bedroom"].map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+            </label>
+            <label className="col-span-2 text-[13px] font-semibold text-muted">
+              Network
+              <select className="field mt-1 py-1.5 text-[15px] font-normal text-ink" value={zone} onChange={(e) => setZone(keyOf(d), e.target.value as Zone)}>
+                {(Object.keys(ZONE_NAME) as Zone[]).map((z) => (
+                  <option key={z} value={z}>
+                    {ZONE_NAME[z]}
                   </option>
                 ))}
-                <option value="doorstep">Not sure yet (doorstep)</option>
               </select>
             </label>
           </div>
+
+          {d.kind !== "router" && (
+            <Section title="If this were taken over">
+              <p className="text-[14.5px] leading-relaxed" data-blast={blast.level}>
+                {blast.isolated ? (
+                  <>
+                    It could reach nothing else here, only the internet. <span className="text-muted">{ZONE_NAME[zone]} devices are kept away from the rest.</span>
+                  </>
+                ) : (
+                  <>
+                    It could reach <b>{blast.targets.length}</b> other {blast.targets.length === 1 ? "device" : "devices"}
+                    {blast.valuable.length ? (
+                      <>
+                        , including <b className="text-risk">{blast.valuable.length} of your own</b>: {named(blast.valuable).slice(0, 4).join(", ")}
+                        {blast.valuable.length > 4 ? " and " + (blast.valuable.length - 4) + " more" : ""}.
+                      </>
+                    ) : (
+                      <>, none of them your own computers, phones or storage.</>
+                    )}
+                  </>
+                )}
+              </p>
+              {!blast.isolated && zone === "main" && !["computer", "phone", "nas"].includes(d.kind) && <p className="mt-1.5 text-[13.5px] text-muted">Putting it on the gadget network cuts this off. Change Network above, or use "Keep gadgets apart" on the map.</p>}
+            </Section>
+          )}
 
           {left.length > 0 && (
             <Section title="Needs fixing">

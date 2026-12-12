@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { useLive } from "./live";
-import { analyse, compare, DEMO_DETAILS, DEMO_INTERNET, DEMO_XML_LAST_WEEK, DEMO_XML_TONIGHT, ipNum, KIND_NAME, parseNmap, setOui, withDetails, type Change, type DeviceReport, type Kind, type OuiTable, type Report, type Scan } from "@lamplight/core";
+import { analyse, compare, gradeOf, hardening, ipNum, isolateGadgets, KIND_NAME, ringOf, SCENARIOS, scoreOf, setOui, ZONE_NAME, type Change, type DeviceReport, type Hardening, type Issue, type OuiTable, type Report, type Scan, type Zone } from "@lamplight/core";
 
 /* ───────────── A tiny store backed by localStorage */
 
@@ -35,15 +35,20 @@ function store<T>(key: string, fallback: T) {
 
 export type SavedScan = { id: string; name: string; scan: Scan; demo?: boolean };
 
-const DEMO: SavedScan[] = [
-  { id: "demo-tonight", name: "Example home, tonight", scan: { ...withDetails(parseNmap(DEMO_XML_TONIGHT), DEMO_DETAILS), source: "lamplight", network: "192.168.1.0/24", gateway: "192.168.1.1", internet: DEMO_INTERNET }, demo: true },
-  { id: "demo-last-week", name: "Example home, last week", scan: { ...withDetails(parseNmap(DEMO_XML_LAST_WEEK), DEMO_DETAILS), source: "lamplight", network: "192.168.1.0/24", gateway: "192.168.1.1", internet: { ...DEMO_INTERNET, mappings: DEMO_INTERNET.mappings!.slice(0, 1) } }, demo: true },
-];
+/** The three simulated networks, plus last week's version of the first so there is something to compare. */
+const DEMO: SavedScan[] = SCENARIOS.flatMap((s) => [
+  { id: `sim-${s.id}`, name: `Simulated: ${s.name}`, scan: s.scan, demo: true },
+  ...(s.before ? [{ id: `sim-${s.id}-before`, name: `Simulated: ${s.name}, a week earlier`, scan: s.before, demo: true }] : []),
+]);
+const FIRST = { now: "sim-flat", before: "sim-flat-before" };
 
 const own = store<SavedScan[]>("lamplight-scans-v1", []);
-const active = store<{ now: string; before: string | null }>("lamplight-active-v1", { now: "demo-tonight", before: "demo-last-week" });
-/** Where you put each device and what you called it, keyed by MAC address (or IP). */
-const places = store<Record<string, { room?: string; name?: string }>>("lamplight-places-v1", {});
+const active = store<{ now: string; before: string | null }>("lamplight-active-v2", FIRST);
+/** What you called each device and the tag you gave it, keyed by MAC address (or IP). */
+const places = store<Record<string, { tag?: string; name?: string }>>("lamplight-places-v2", {});
+/** Which network you've put each device on (main, guest or gadgets), and whether to pretend every gadget has been moved. */
+const chosenZones = store<Record<string, Zone>>("lamplight-zones-v1", {});
+const isolation = store<boolean>("lamplight-isolate-v1", false);
 /** Problems you've ticked off, keyed by device + problem. */
 const done = store<Record<string, number>>("lamplight-done-v1", {});
 
@@ -65,18 +70,18 @@ export function addScan(name: string, scan: Scan): SavedScan {
   // The newest scan becomes "now"; the one it replaced becomes "before", unless that was the
   // example home, which has nothing to do with yours.
   const prev = active.get().now;
-  active.set({ now: s.id, before: prev.startsWith("demo-") ? null : prev });
+  active.set({ now: s.id, before: prev.startsWith("sim-") ? null : prev });
   return s;
 }
 export function removeScan(id: string) {
   own.set(own.get().filter((s) => s.id !== id));
   const a = active.get();
-  if (a.now === id || a.before === id) active.set({ now: "demo-tonight", before: "demo-last-week" });
+  if (a.now === id || a.before === id) active.set(FIRST);
 }
 
 export const keyOf = (d: { mac?: string; ip: string }) => d.mac?.toUpperCase() || d.ip;
 export const usePlaces = () => places.use();
-export function place(key: string, patch: { room?: string; name?: string }) {
+export function place(key: string, patch: { tag?: string; name?: string }) {
   const cur = places.get();
   places.set({ ...cur, [key]: { ...cur[key], ...patch } });
 }
@@ -167,39 +172,31 @@ export function usePresence() {
   return lv.status !== "off" ? lv.state?.presence : undefined;
 }
 
-/* ───────────── Rooms */
+/* ───────────── Networks and the trust map */
 
-export type Room = { id: string; name: string; x: number; y: number; w: number; h: number; outside?: boolean };
+/** Where each device sits now: what you chose, what the scan said, or the main network; with the "move every gadget" what-if applied. */
+export function useZones(devices: DeviceReport[]) {
+  const chosen = chosenZones.use();
+  const isolate = isolation.use();
+  const zones = useMemo(() => (isolate ? isolateGadgets(devices, chosen) : chosen), [devices, chosen, isolate]);
+  return {
+    zones,
+    isolate,
+    setIsolate: (v: boolean) => isolation.set(v),
+    setZone(key: string, z: Zone | null) {
+      const next = { ...chosenZones.get() };
+      if (z) next[key] = z;
+      else delete next[key];
+      chosenZones.set(next);
+    },
+  };
+}
+export { ZONE_NAME, ringOf };
 
-export const ROOMS: Room[] = [
-  { id: "living", name: "Living room", x: 0, y: 0, w: 420, h: 330 },
-  { id: "kitchen", name: "Kitchen", x: 420, y: 0, w: 260, h: 230 },
-  { id: "study", name: "Study", x: 680, y: 0, w: 320, h: 260 },
-  { id: "hall", name: "Hall", x: 420, y: 230, w: 260, h: 220 },
-  { id: "bedroom", name: "Bedroom", x: 680, y: 260, w: 320, h: 250 },
-  { id: "kids", name: "Kids' room", x: 0, y: 330, w: 300, h: 180 },
-  { id: "bath", name: "Bath", x: 300, y: 330, w: 120, h: 120 },
-  { id: "garden", name: "Garden and driveway", x: 0, y: 510, w: 1000, h: 130, outside: true },
-];
-
-const BY_NAME: [RegExp, string][] = [
-  [/living|lounge|family|sitting/i, "living"],
-  [/kitchen/i, "kitchen"],
-  [/study|office|desk/i, "study"],
-  [/hall|entry|porch/i, "hall"],
-  [/kid|child|nursery/i, "kids"],
-  [/bed|master/i, "bedroom"],
-  [/garden|drive|yard|outdoor|patio|garage|door|gate/i, "garden"],
-];
-const BY_KIND: Record<Kind, string | null> = { router: "hall", nas: "study", computer: "study", printer: "study", phone: "living", tv: "living", console: "living", speaker: "living", camera: "garden", smart: "kitchen", unknown: null };
-
-/** Where a device goes: where you put it, else a room its name mentions, else by type. Unknown devices wait on the doorstep. */
-export function roomFor(d: DeviceReport, saved?: { room?: string }): string | null {
-  if (saved?.room) return saved.room === "doorstep" ? null : saved.room;
-  const named = d.hostname && BY_NAME.find(([re]) => re.test(d.hostname!));
-  if (named) return named[1];
-  if (d.kind === "phone" && d.confidence === "guess" && !d.hostname) return null;
-  return BY_KIND[d.kind];
+/** The home's score, with problems you've ticked off and the networks you've chosen. */
+export function useHardening(report: Report, zones: Record<string, Zone>): Hardening {
+  const done = useDone();
+  return useMemo(() => hardening(report, (k: string | undefined, i: Issue) => !!done[issueKey(k, i)], zones), [report, done, zones]);
 }
 
 export function displayName(d: DeviceReport, saved?: { name?: string }) {
@@ -236,7 +233,4 @@ export function useHistory(d: { mac?: string; ip: string }) {
     .map((s) => ({ scan: s, device: s.scan.devices.find((x) => keyOf(x) === keyOf(d)) }));
 }
 
-/** 100 is nothing to fix; each open problem takes points off by how serious it is. */
-export const SCORE_COST = { critical: 40, high: 25, medium: 12, low: 4, info: 0 } as const;
-export const scoreOf = (issues: { severity: keyof typeof SCORE_COST }[]) => Math.max(0, 100 - issues.reduce((n, i) => n + SCORE_COST[i.severity], 0));
-export const gradeOf = (score: number) => (score >= 90 ? "A" : score >= 75 ? "B" : score >= 55 ? "C" : score >= 35 ? "D" : "F");
+export { gradeOf, scoreOf };

@@ -105,7 +105,7 @@ describe("finding problems", () => {
     expect(r.issues[0].severity).toBe("critical");
     expect(r.issues.filter((i) => i.severity === "critical").map((i) => i.id).sort()).toEqual(["adb", "telnet"]);
     expect(r.network.map((n) => n.id)).toEqual(["guest-network"]);
-    expect(r.devices.find((d) => d.ip === "192.168.1.12")!.issues.map((i) => i.id)).toEqual(["unknown"]);
+    expect(r.devices.find((d) => d.ip === "192.168.1.12")!.issues.map((i) => i.id)).toEqual(["private-mac"]);
   });
 });
 

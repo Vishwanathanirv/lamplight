@@ -362,7 +362,7 @@ export function ScansSheet({ onClose }: { onClose: () => void }) {
           </p>
         )}
         <button className="btn mt-2" disabled={!text.trim()} onClick={() => load(`Pasted ${new Date().toLocaleDateString()}`, text)}>
-          Show it on the plan
+          Show it on the map
         </button>
       </Section>
 
@@ -423,7 +423,7 @@ export function ScansSheet({ onClose }: { onClose: () => void }) {
       </Section>
 
       <Section title="Your scans">
-        <p className="-mt-1 mb-2 text-[13px] text-muted">The plan shows the scan marked "now" and compares it with "before" to spot new devices.</p>
+        <p className="-mt-1 mb-2 text-[13px] text-muted">The map shows the scan marked "now" and compares it with "before" to spot new devices.</p>
         <ul className="divide-y divide-line">
           {scans.map((s) => {
             const r = analyse(s.scan);

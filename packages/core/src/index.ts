@@ -1,7 +1,11 @@
 export * from "./types";
-export { parseAny, parseArp, parseNmap, parseXml, isPrivate, isIp, isIpv4, ipNum } from "./parse";
+export { parseAny, parseArp, parseDhcp, parseNmap, parseScanJson, parseXml, isPrivate, isIp, isIpv4, ipNum, ScanError, LIMITS } from "./parse";
 export { setOui, vendorOf, isRandomMac, type OuiTable } from "./oui";
 export { classify, KIND_NAME } from "./classify";
 export { analyse, checkDevice, guessGateway, isCgnat, serviceName, SERVICE, wifiVerdict, type DeviceReport, type Report } from "./checks";
-export { compare, type Change } from "./diff";
+export { compare, compareReports, type Change, type ReportChange } from "./diff";
+export { SCENARIOS, type Scenario } from "./scenarios";
+export { blastRadius, gradeOf, hardening, homeExposure, isolateGadgets, keyOf, PERSONAL, RING_NAME, ringOf, SCORE_COST, scoreOf, ZONE_NAME, zoneOf, type Blast, type Hardening, type Ring } from "./zones";
+export { BRANDS, brandOf, firewall, routerSteps, topicOf, TOPIC_NAME, UNSEEN, type Brand, type BrandInfo, type Firewall, type Topic } from "./guides";
+export { csvCell, redactMac, safeNames, toCsv, toMarkdown, type ExportOptions } from "./exports";
 export { DEMO_DETAILS, DEMO_INTERNET, DEMO_XML_LAST_WEEK, DEMO_XML_TONIGHT, toNmapXml, withDetails } from "./demo";

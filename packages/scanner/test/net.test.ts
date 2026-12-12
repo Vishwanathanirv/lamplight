@@ -19,6 +19,10 @@ describe("which addresses get scanned", () => {
     expect(() => hostsIn("8.8.8.0/24")).toThrow(/only scans private/);
     expect(() => hostsIn("10.0.0.0/8")).toThrow(/between \/22/);
     expect(() => hostsIn("192.168.1.1")).toThrow(/isn't a network/);
+    // The lock holds for any public address, however it is written, and for anything bigger than a /22.
+    for (const c of ["8.8.8.8/32", "8.8.8.8/24", "1.1.1.1/30", "100.64.0.0/24", "172.32.0.0/24", "11.0.0.0/24", "192.169.0.0/24", "169.254.0.0/24"]) expect(() => hostsIn(c)).toThrow(/only scans private/);
+    for (const c of ["192.168.0.0/21", "192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "10.0.0.0/0"]) expect(() => hostsIn(c)).toThrow(/between \/22/);
+    expect(hostsIn("10.0.0.0/22")).toHaveLength(1022);
   });
 });
 

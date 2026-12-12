@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KIND_NAME, type DeviceReport } from "@lamplight/core";
-import { displayName, gradeOf, keyOf, roomFor, ROOMS, scoreOf, usePlaces, usePresence } from "./lib";
-import { toneOf } from "./plan";
+import { ZONE_NAME } from "@lamplight/core";
+import { displayName, gradeOf, keyOf, scoreOf, usePlaces, usePresence, useZones } from "./lib";
+import { toneOf } from "./icons";
 
 type Col = { id: string; t: string; get: (d: DeviceReport) => string | number; num?: boolean; mono?: boolean };
 
@@ -9,12 +10,14 @@ type Col = { id: string; t: string; get: (d: DeviceReport) => string | number; n
 export function DeviceTable({ devices, left, onPick, selected }: { devices: DeviceReport[]; left: (d: DeviceReport) => DeviceReport["issues"]; onPick: (ip: string) => void; selected?: string }) {
   const places = usePlaces();
   const presence = usePresence();
+  const { zones } = useZones(devices);
   const [sort, setSort] = useState<{ id: string; dir: 1 | -1 }>({ id: "score", dir: 1 });
   const cols: Col[] = useMemo(
     () => [
       { id: "name", t: "Device", get: (d) => displayName(d, places[keyOf(d)]) },
       { id: "kind", t: "Type", get: (d) => KIND_NAME[d.kind] },
-      { id: "room", t: "Room", get: (d) => ROOMS.find((r) => r.id === roomFor(d, places[keyOf(d)]))?.name ?? "Doorstep" },
+      { id: "net", t: "Network", get: (d) => ZONE_NAME[zones[keyOf(d)] ?? d.zone ?? "main"] },
+      { id: "tag", t: "Tag", get: (d) => places[keyOf(d)]?.tag ?? "" },
       { id: "ip", t: "Address", get: (d) => d.ip, mono: true },
       { id: "mac", t: "Hardware ID", get: (d) => d.mac ?? "", mono: true },
       { id: "maker", t: "Made by", get: (d) => d.details?.maker ?? d.vendor ?? "" },
@@ -24,7 +27,7 @@ export function DeviceTable({ devices, left, onPick, selected }: { devices: Devi
       { id: "fix", t: "To fix", get: (d) => left(d).length, num: true },
       { id: "score", t: "Grade", get: (d) => scoreOf(left(d)), num: true },
     ],
-    [places, left],
+    [places, left, zones],
   );
   const col = cols.find((c) => c.id === sort.id)!;
   // Sort by address numerically, not as text, so .10 comes after .9.

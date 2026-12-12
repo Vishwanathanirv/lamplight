@@ -13,7 +13,7 @@ import { wifiNow } from "./wifi";
 const run = promisify(execFile);
 
 /** Ports worth knowing about on a home network: risky services and ones that say what a device is. */
-export const DEFAULT_PORTS = [21, 22, 23, 25, 53, 80, 139, 443, 445, 515, 548, 554, 631, 1400, 1883, 2323, 3306, 3389, 5000, 5001, 5432, 5555, 5900, 6379, 6668, 7000, 8000, 8008, 8009, 8080, 8123, 8443, 8554, 8883, 9100, 27017, 32400, 49152, 62078];
+export const DEFAULT_PORTS = [21, 22, 23, 25, 53, 80, 139, 443, 445, 515, 548, 554, 631, 1400, 1883, 2323, 2375, 3306, 3389, 5000, 5001, 5432, 5555, 5900, 6379, 6668, 7000, 8000, 8008, 8009, 8080, 8123, 8443, 8554, 8883, 8888, 9100, 11434, 27017, 32400, 49152, 62078];
 const BANNER_PORTS = new Set([21, 22, 23, 25, 2323]);
 const HTTP_PORTS = new Set([80, 1400, 5000, 8000, 8008, 8080, 8123, 49152]);
 
@@ -24,7 +24,7 @@ export function hostsIn(cidr: string): string[] {
   const m = cidr.match(/^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/);
   if (!m) throw new Error(`"${cidr}" isn't a network like 192.168.1.0/24.`);
   const bits = +m[2];
-  if (!isPrivate(m[1])) throw new Error(`${cidr} isn't a home or office network. Lamplight only scans private addresses (10.x, 172.16-31.x, 192.168.x).`);
+  if (!isPrivate(m[1]) || m[1].startsWith("169.254.")) throw new Error(`${cidr} isn't a home or office network. Lamplight only scans private addresses (10.x, 172.16-31.x, 192.168.x).`);
   if (bits < 22 || bits > 30) throw new Error("Use a network between /22 (1,022 addresses) and /30.");
   const base = (ipNum(m[1]) & (0xffffffff << (32 - bits))) >>> 0;
   const count = 2 ** (32 - bits);

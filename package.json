@@ -24,7 +24,8 @@
     "test:e2e": "npm run build:demo && playwright test",
     "pretypecheck": "npm run oui --silent",
     "pretest": "npm run oui --silent",
-    "measure": "node scripts/measure.mjs"
+    "measure": "node scripts/measure.mjs",
+    "rigor": "tsx scripts/rigor.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

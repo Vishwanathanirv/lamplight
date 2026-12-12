@@ -1,8 +1,10 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { KIND_NAME, serviceName, SEVERITY_RANK, type Change, type DeviceReport, type Issue, type Severity } from "@lamplight/core";
-import { displayName, issueKey, keyOf, roomFor, ROOMS, toggleDone, useDone, useHome, usePlaces } from "./lib";
-import { ICON, toneOf } from "./plan";
+import { ZONE_NAME } from "@lamplight/core";
+import { Extras } from "./fixguide";
+import { displayName, issueKey, keyOf, toggleDone, useDone, useHardening, useHome, usePlaces, useZones } from "./lib";
+import { ICON, toneOf } from "./icons";
 
 export const WHEN: Record<Severity, string> = { critical: "Tonight", high: "Tonight", medium: "This week", low: "When you have a minute", info: "For your information" };
 
@@ -58,6 +60,7 @@ export function Steps({ issue }: { issue: Issue }) {
           <li key={s}>{s}</li>
         ))}
       </ol>
+      <Extras issue={issue} />
     </div>
   );
 }
@@ -98,12 +101,15 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
   const navigate = useNavigate();
   const [open, setOpen] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const { zones } = useZones(report.devices);
+  const hard = useHardening(report, zones);
   const devOf = (i: Issue) => report.devices.find((x) => x.ip === i.ip);
   const keyFor = (i: Issue) => {
     const d = devOf(i);
     return issueKey(d ? keyOf(d) : undefined, i);
   };
-  const todo = report.issues.filter((i) => i.severity !== "info");
+  // Gadgets on their own network make the shared-network advice moot.
+  const todo = report.issues.filter((i) => i.severity !== "info" && !(i.id === "guest-network" && hard.separated));
   const left = todo.filter((i) => !done[keyFor(i)]);
   const finished = todo.filter((i) => done[keyFor(i)]);
   const urgent = left.filter((i) => SEVERITY_RANK[i.severity] >= 3).length;
@@ -130,7 +136,7 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
             <Steps issue={i} />
             {d && (
               <button className="mt-2.5 text-[14px] font-semibold text-accent" onClick={() => onPick(d.ip)}>
-                Show it on the plan
+                Show it on the map
               </button>
             )}
           </div>
@@ -151,9 +157,17 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
       <p className="mt-1 text-[13.5px] text-muted">
         {now.name}, {new Date(now.scan.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
       </p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-[14px]" data-score={hard.score}>
+        <span>
+          Hardening score <b className="tabular-nums" style={{ color: hard.score >= 75 ? "var(--ok)" : hard.score >= 55 ? "var(--warn)" : "var(--risk)" }}>{hard.score}</b> <span className="text-faint">({hard.grade})</span>
+        </span>
+        <span className="text-muted">
+          {hard.exposure.worst ? `one weak gadget could reach ${hard.exposure.worst} of your own devices` : "no gadget can reach your own devices"}
+        </span>
+      </p>
       {now.demo && (
         <p className="mt-3 flex flex-wrap items-center gap-x-2 text-[13.5px]">
-          <span className="rounded-full border border-line px-2 py-0.5 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint">Made-up example home</span>
+          <span className="rounded-full border border-line px-2 py-0.5 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint">Simulated network</span>
           <button className="font-semibold text-accent hover:underline" onClick={() => navigate("/scans")}>
             Scan yours →
           </button>
@@ -237,7 +251,10 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
             </Section>
           )}
           <p className="mt-6 text-[12.5px] leading-relaxed text-faint">
-            {now.demo ? "The example home is made up. " : ""}Your scans stay on your computer. Vendor names from the IEEE OUI registry.
+            {now.demo ? "This network is simulated. " : ""}Your scans stay on your computer. Vendor names from the IEEE OUI registry.{" "}
+            <button className="font-semibold text-accent hover:underline" onClick={() => navigate("/rigor")}>
+              What was measured
+            </button>
           </p>
         </>
       )}
@@ -250,7 +267,8 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
 export function DeviceRow({ d, onPick, left, note }: { d: DeviceReport; onPick: (ip: string) => void; left?: number; note?: string }) {
   const places = usePlaces();
   const saved = places[keyOf(d)];
-  const room = ROOMS.find((r) => r.id === roomFor(d, saved));
+  const { zones } = useZones([d]);
+  const where = saved?.tag?.trim() || ZONE_NAME[zones[keyOf(d)] ?? d.zone ?? "main"].toLowerCase();
   const n = left ?? d.issues.filter((i) => i.severity !== "info").length;
   return (
     <button onClick={() => onPick(d.ip)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-[color-mix(in_oklab,var(--ink)_6%,transparent)]">
@@ -258,7 +276,7 @@ export function DeviceRow({ d, onPick, left, note }: { d: DeviceReport; onPick: 
       <span className="min-w-0 flex-1">
         <span className="block truncate font-semibold">{displayName(d, saved)}</span>
         <span className="block truncate text-[13px] text-muted">
-          {KIND_NAME[d.kind]}, {room ? room.name.toLowerCase() : "on the doorstep"}
+          {KIND_NAME[d.kind]}, {where}
           {note ? `, ${note}` : ""}
         </span>
       </span>

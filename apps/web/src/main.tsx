@@ -4,16 +4,17 @@ import { BrowserRouter, useLocation, useNavigate, useSearchParams } from "react-
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/red-hat-mono";
 import "./index.css";
-import { KIND_NAME, SEVERITY_RANK, type DeviceReport, type Severity } from "@lamplight/core";
+import { blastRadius, KIND_NAME, ringOf, SEVERITY_RANK, ZONE_NAME, type DeviceReport, type Severity } from "@lamplight/core";
 import { DeviceSheet } from "./device";
-import { displayName, issueKey, keyOf, roomFor, ROOMS, useDone, useHome, usePlaces, usePresence } from "./lib";
+import { displayName, issueKey, keyOf, toggleDone, useDone, useHardening, useHome, usePlaces, usePresence, useZones } from "./lib";
 import { dismiss, EVENT_TEXT, resume, useLive } from "./live";
 import { eventDetail, LiveSheet, TONE } from "./livesheet";
 import { Palette, type Action } from "./palette";
 import { ReportPage } from "./report";
+import { RigorPage } from "./rigor";
 import { DeviceTable } from "./table";
 import { MapView, type MapHandle } from "./MapView";
-import { FloorPlan, layout, planHeight, W } from "./plan";
+import { H, layout, TrustMap, W } from "./trust";
 import { NetworkSheet } from "./network";
 import { ScansSheet } from "./run";
 import { ChangesSheet, DeviceRow, HomeSheet } from "./sheets";
@@ -81,6 +82,10 @@ function App() {
   const search = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter | null>(null);
+  const [showBlast, setShowBlast] = useState(true);
+  const [help, setHelp] = useState(false);
+  const { zones, isolate, setIsolate } = useZones(report.devices);
+  const hard = useHardening(report, zones);
   const [detent, setDetent] = useState<Detent>("peek");
   const [dragH, setDragH] = useState<number | null>(null);
   const [vh, setVh] = useState(() => window.innerHeight);
@@ -103,24 +108,28 @@ function App() {
     if (!needle && !filter) return null;
     return report.devices.filter((d) => {
       const saved = places[keyOf(d)];
-      const room = ROOMS.find((r) => r.id === roomFor(d, saved));
+      const tag = saved?.tag ?? "";
       if (filter) {
         const w = worstOf(d);
         if (filter === "tonight" && !(w && SEVERITY_RANK[w] >= 3)) return false;
         if (filter === "week" && w !== "medium") return false;
         if (filter === "new" && !isNew(d)) return false;
-        if (filter === "unknown" && room) return false;
+        if (filter === "unknown" && ringOf(d, isNew(d)) !== 3) return false;
         if (filter === "fine" && w) return false;
       }
       if (!needle) return true;
-      const hay = [displayName(d, saved), d.hostname, d.vendor, d.ip, d.mac, KIND_NAME[d.kind], room?.name ?? "doorstep", ...d.issues.map((i) => i.title)].filter(Boolean).join(" ").toLowerCase();
+      const hay = [displayName(d, saved), d.hostname, d.vendor, d.ip, d.mac, KIND_NAME[d.kind], tag, ZONE_NAME[zones[keyOf(d)] ?? d.zone ?? "main"], ...d.issues.map((i) => i.title)].filter(Boolean).join(" ").toLowerCase();
       return needle.split(/\s+/).every((w) => hay.includes(w));
     });
-  }, [q, filter, report, places, done, isNew]);
+  }, [q, filter, report, places, done, isNew, zones]);
   const hit = matches ? new Set(matches.map((d) => d.ip)) : null;
 
-  const pos = useMemo(() => new Map(layout(report.devices, places).map((p) => [p.d.ip, p])), [report, places]);
-  const height = planHeight([...pos.values()].filter((p) => !p.room).length) + 24;
+  const pos = useMemo(() => new Map(layout(report.devices, isNew).map((p) => [p.d.ip, p])), [report, isNew]);
+  const height = H;
+  // J and K walk the list in the order that matters: the worst problems first.
+  const order = useMemo(() => [...(matches ?? report.devices)].sort((a, b) => SEVERITY_RANK[worstOf(b) ?? "info"] - SEVERITY_RANK[worstOf(a) ?? "info"] || a.ip.localeCompare(b.ip, undefined, { numeric: true })), [matches, report, done]);
+  const blast = device && showBlast && device.kind !== "router" ? blastRadius(report.devices, device.ip, zones, report.scan.gateway) : null;
+  const mixed = hard.exposure.worst > 0;
 
   const pick = (ip: string) => {
     navigate(`/?device=${encodeURIComponent(ip)}`);
@@ -129,7 +138,7 @@ function App() {
   // Fly to the device whenever one is opened, from the plan, a list or the address bar.
   useEffect(() => {
     const p = selected && pos.get(selected);
-    if (p && view === "map") requestAnimationFrame(() => map.current?.focus(p.x + 12, p.y + 12));
+    if (p && view === "map") requestAnimationFrame(() => map.current?.focus(p.x, p.y));
     if (selected && !wide) setDetent((x) => (x === "peek" ? "half" : x));
   }, [selected]);
 
@@ -146,21 +155,42 @@ function App() {
       }
       if (palette) return;
       const typing = (e.target as HTMLElement).closest("input,textarea,select");
+      // Keys can arrive faster than a render, so read the address bar, not a copy from the last one.
+      const here = new URL(window.location.href);
+      const sel = here.searchParams.get("device");
+      const where = here.pathname.replace(/\/$/, "") || "/";
       if (e.key === "Escape") {
-        if (q || filter) {
+        if (help) setHelp(false);
+        else if (q || filter) {
           setQ("");
           setFilter(null);
-        } else if (page !== "/" || selected) navigate("/");
+        } else if (where !== "/" || sel) navigate("/");
         search.current?.blur();
         return;
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
       if (e.key === "/") {
         e.preventDefault();
         search.current?.focus();
       } else if (e.key === "+" || e.key === "=") map.current?.zoomBy(1.4);
       else if (e.key === "-") map.current?.zoomBy(1 / 1.4);
       else if (e.key === "0") map.current?.fit();
+      else if (e.key === "?") setHelp((x) => !x);
+      else if (key === "j" || key === "k") {
+        if (!order.length) return;
+        const i = order.findIndex((d) => d.ip === sel);
+        const next = i < 0 ? (key === "j" ? 0 : order.length - 1) : (i + (key === "j" ? 1 : -1) + order.length) % order.length;
+        pick(order[next].ip);
+      } else if (key === "r") setShowBlast((x) => !x);
+      else if (key === "x") {
+        // Tick off the top problem still open; when none is left, untick the most urgent one again.
+        const dev = report.devices.find((d) => d.ip === sel);
+        if (!dev) return;
+        const todo = dev.issues.filter((i) => i.severity !== "info");
+        const target = todo.find((i) => !done[issueKey(keyOf(dev), i)]) ?? todo[0];
+        if (target) toggleDone(issueKey(keyOf(dev), target));
+      }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -190,7 +220,7 @@ function App() {
             Clear
           </button>
         </div>
-        {!matches.length && <p className="mt-2 text-[14.5px] text-muted">Try a name, a maker, a room or an address, like "camera", "kitchen" or "192.168.1.31".</p>}
+        {!matches.length && <p className="mt-2 text-[14.5px] text-muted">Try a name, a maker, a tag or an address, like "camera", "lab" or "192.168.1.31".</p>}
         <ul className="mt-2 space-y-0.5">
           {matches.map((d) => (
             <li key={d.ip}>
@@ -216,8 +246,8 @@ function App() {
           if (e.key === "Enter" && matches?.[0]) pick(matches[0].ip);
         }}
         onFocus={() => !wide && detent === "peek" && setDetent("half")}
-        placeholder="Search devices, rooms, problems"
-        aria-label="Search devices, rooms and problems"
+        placeholder="Search devices, tags, problems"
+        aria-label="Search devices, tags and problems"
         className="h-full min-w-0 flex-1 bg-transparent text-[15.5px] outline-none placeholder:text-faint"
       />
       {q ? (
@@ -229,7 +259,22 @@ function App() {
       )}
     </div>
   );
+  const apart = (
+    <button
+      role="switch"
+      aria-checked={isolate}
+      onClick={() => setIsolate(!isolate)}
+      className={`flex shrink-0 items-center gap-2.5 self-start rounded-full border px-3 py-1.5 text-left text-[13.5px] font-semibold shadow-[var(--shadow)] backdrop-blur ${isolate ? "border-ok bg-[var(--chip)] text-ok" : "border-line bg-[var(--chip)] text-ink"}`}
+      title="Pretend every smart gadget and unknown device is on its own network, and see what changes"
+    >
+      <span className={`relative h-[18px] w-8 rounded-full ${isolate ? "bg-ok" : "bg-faint"}`} aria-hidden>
+        <span className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-panel transition-[left]" style={{ left: isolate ? 16 : 2 }} />
+      </span>
+      Keep gadgets apart
+    </button>
+  );
   const chips = (
+    <>
     <div className={`flex shrink-0 gap-1.5 ${wide ? "flex-wrap" : "-mx-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none]"}`} role="group" aria-label="Show only">
       {FILTERS.map((f) => {
         const on = filter === f.id;
@@ -249,14 +294,15 @@ function App() {
         );
       })}
     </div>
+    {apart}
+    </>
   );
-
 
   return (
     <>
     <div className="relative h-dvh overflow-hidden">
       <MapView ref={map} w={W + 24} h={height} insets={insets}>
-        <FloorPlan devices={report.devices} selected={selected} onSelect={pick} isNew={isNew} worstOf={worstOf} open={(d) => leftOf(d).length} dim={(d) => !!hit && !hit.has(d.ip)} away={(d) => !!presence?.[keyOf(d)] && !presence[keyOf(d)].online} />
+        <TrustMap devices={report.devices} selected={selected} onSelect={pick} isNew={isNew} worstOf={worstOf} open={(d) => leftOf(d).length} dim={(d) => !!hit && !hit.has(d.ip)} away={(d) => !!presence?.[keyOf(d)] && !presence[keyOf(d)].online} zones={zones} blast={blast} mixed={mixed} />
       </MapView>
 
       {view === "table" && (
@@ -285,6 +331,40 @@ function App() {
       )}
 
       {page === "/report" && <ReportPage onClose={() => navigate("/network")} />}
+      {page === "/rigor" && <RigorPage />}
+
+      {help && (
+        <div data-ui className="fixed inset-0 z-50 grid place-items-center bg-[rgba(5,9,12,0.6)] p-4" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={() => setHelp(false)}>
+          <div className="glass rise w-full max-w-sm rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-[1.15rem] font-bold">Keys</h2>
+              <button className="text-[13.5px] font-semibold text-accent" onClick={() => setHelp(false)}>
+                Close
+              </button>
+            </div>
+            <dl className="mt-3 grid grid-cols-[3.5rem_1fr] gap-y-2 text-[14.5px]">
+              {[
+                ["J", "Next device, worst problems first"],
+                ["K", "Previous device"],
+                ["X", "Tick off the top problem"],
+                ["R", "Show or hide what it could reach"],
+                ["/", "Search"],
+                ["+ −", "Zoom"],
+                ["0", "Fit the map"],
+                ["Ctrl K", "Go anywhere"],
+                ["?", "This list"],
+              ].map(([k, t]) => (
+                <div key={k} className="contents">
+                  <dt>
+                    <kbd className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[12px]">{k}</kbd>
+                  </dt>
+                  <dd className="text-muted">{t}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      )}
 
       <Palette
         open={palette}
@@ -296,11 +376,15 @@ function App() {
             { id: "live", t: lv.status === "off" ? "Watch it live" : "Live activity", hint: "join leave alerts real time", run: () => navigate("/live") },
             { id: "network", t: "Your network", hint: "grade internet speed router doors upnp", run: () => navigate("/network") },
             { id: "report", t: "Security report (print or PDF)", hint: "report pdf share print cve", run: () => navigate("/report") },
-            { id: "v-map", t: "Show the house plan", hint: "map rooms", run: () => setView("map") },
+            { id: "v-map", t: "Show the trust map", hint: "map rings zones", run: () => setView("map") },
+            { id: "isolate", t: isolate ? "Stop keeping gadgets apart" : "Keep gadgets apart (what if)", hint: "iot vlan guest isolate segment blast", run: () => setIsolate(!isolate) },
+            { id: "blast", t: showBlast ? "Hide what a device could reach" : "Show what a device could reach", hint: "blast radius lateral", run: () => setShowBlast(!showBlast) },
+            { id: "rigor", t: "What was measured", hint: "rigor accuracy benchmark limits", run: () => navigate("/rigor") },
+            { id: "keys", t: "Keyboard shortcuts", hint: "help keys", run: () => setHelp(true) },
             { id: "v-table", t: "Show all devices as a table", hint: "list csv sort", run: () => setView("table") },
             { id: "scan", t: "Scan your home", hint: "commands terminal cmd", run: () => navigate("/scans") },
             { id: "changes", t: "What changed", hint: "joined compare", run: () => navigate("/changes") },
-            { id: "fit", t: "Show the whole house", hint: "zoom fit", run: () => map.current?.fit() },
+            { id: "fit", t: "Fit the whole map", hint: "zoom fit", run: () => map.current?.fit() },
             ...FILTERS.map((f) => ({ id: `f-${f.id}`, t: `Show only: ${f.t}`, hint: "filter", run: () => setFilter(f.id) })),
           ] satisfies Action[]
         }
@@ -340,7 +424,7 @@ function App() {
         <div className="glass flex flex-col overflow-hidden rounded-xl" role="group" aria-label="View">
           {(
             [
-              ["map", "House plan", "M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"],
+              ["map", "Trust map", "M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 12m-5.5 0a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0"],
               ["table", "Table", "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14"],
             ] as const
           ).map(([v, label, d]) => (
@@ -349,7 +433,7 @@ function App() {
             </button>
           ))}
         </div>
-        <button className="glass mapbtn rounded-xl" onClick={() => map.current?.fit()} aria-label="Show the whole house" title="Show the whole house (0)">
+        <button className="glass mapbtn rounded-xl" onClick={() => map.current?.fit()} aria-label="Fit the whole map" title="Fit the whole map (0)">
           <Icon d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
         </button>
         <button className="glass mapbtn rounded-xl" onClick={() => navigate("/network")} aria-label="Your network" title="Your network">
@@ -384,7 +468,7 @@ function App() {
               <span className="h-2.5 w-2.5 rounded-full border-2 border-dashed border-accent" />
               New
             </span>
-            <span className="text-faint">Drag a device to its room</span>
+            <span className="text-faint">Tap a device to see what it could reach</span>
           </div>
         </>
       ) : (

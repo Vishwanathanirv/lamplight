@@ -2,6 +2,7 @@ import { classify, KIND_NAME } from "./classify";
 import type { Device, Issue, Kind, Port, Scan, Severity } from "./types";
 import { SEVERITY_RANK } from "./types";
 import { isPrivate } from "./parse";
+import { isRandomMac } from "./oui";
 
 /** 100.64.0.0/10: addresses internet providers share between many homes. */
 export const isCgnat = (ip: string) => {
@@ -26,6 +27,9 @@ export const SERVICE: Record<number, string> = {
   631: "Printing (IPP)",
   1400: "Sonos control",
   1883: "Smart-home messages, unencrypted (MQTT)",
+  2375: "Docker remote control, no password",
+  8888: "Jupyter notebook",
+  11434: "Ollama AI models",
   1900: "Plug-and-play discovery (UPnP)",
   2323: "Remote command line, unencrypted (Telnet)",
   3306: "Database (MySQL)",
@@ -108,7 +112,7 @@ function knownBad(p: Port): Bad | undefined {
   return undefined;
 }
 
-export type DeviceReport = Device & { kind: Kind; vendor?: string; confidence: "sure" | "likely" | "guess"; reasons: string[]; issues: Issue[]; worst: Severity | null; /** A friendly, numbered display name, filled in by the app. */ label?: string };
+export type DeviceReport = Device & { /** It uses a private (random) Wi-Fi address, which phones and laptops do on purpose. */ privateMac?: boolean; kind: Kind; vendor?: string; confidence: "sure" | "likely" | "guess"; reasons: string[]; issues: Issue[]; worst: Severity | null; /** A friendly, numbered display name, filled in by the app. */ label?: string };
 
 export function checkDevice(d: Device, gateway?: string): DeviceReport {
   const c = classify(d, gateway);
@@ -176,8 +180,35 @@ export function checkDevice(d: Device, gateway?: string): DeviceReport {
 
   if (has(1883)) add({ id: "mqtt", severity: "medium", port: 1883, title: "Unencrypted smart-home messages", why: "MQTT on port 1883 has no encryption and often no password, so anything on the network can read your sensors or switch your devices.", steps: ["Set a username and password on the MQTT broker (in Home Assistant: the Mosquitto add-on's settings).", "Use port 8883 with TLS if the devices support it."] });
 
+  const dev = (n: number, issue: Omit<Issue, "ip" | "port">) => has(n) && add({ ...issue, port: n });
+  dev(2375, {
+    id: "docker-api",
+    severity: "critical",
+    title: "Docker is open to the whole network",
+    why: "Docker's remote port has no password. Anyone on this network can start a container that mounts your whole disk, which is the same as full control of this computer.",
+    steps: ["Stop Docker listening on the network: remove \"tcp://0.0.0.0:2375\" from the daemon's \"hosts\" setting (daemon.json) or the -H option.", "In Docker Desktop, untick \"Expose daemon on tcp://localhost:2375 without TLS\" under Settings, General.", "If you need remote Docker, use SSH (docker context) or TLS with client certificates instead.", "Until then, block the port with the firewall commands below."],
+  });
+  dev(11434, {
+    id: "ollama",
+    severity: "high",
+    title: "Your AI models are open to the network",
+    why: "Ollama has no login. Anyone on this network can run your models, use your graphics card and list or delete what you downloaded. It only happens when Ollama is set to listen on every address instead of just this computer.",
+    steps: ["Remove the OLLAMA_HOST setting, or set it to 127.0.0.1:11434, then restart Ollama.", "Use it from other devices through an SSH tunnel or a VPN instead.", "Until then, block the port with the firewall commands below."],
+  });
+  dev(8888, {
+    id: "jupyter",
+    severity: "medium",
+    title: "A Jupyter notebook server is reachable",
+    why: "Jupyter runs code for whoever is logged in. With the default token it is protected, but a server started with the token turned off gives anyone on the network a terminal on this computer. The scan can't tell which one this is.",
+    steps: ["Start it on this computer only: jupyter lab --ip=127.0.0.1.", "Keep the token or set a password. Never start it with an empty token.", "Block the port with the firewall commands below if you don't need it from another device."],
+  });
+  if (isServerish && has(22) && kind === "computer")
+    add({ id: "ssh-computer", severity: "low", port: 22, title: "Remote login (SSH) is on", why: "Fine if you log in with a key. If you log in with a password, anyone on the network can keep guessing it, and on shared Wi-Fi someone will.", steps: ["Turn password login off: set PasswordAuthentication no in sshd_config and restart the SSH service.", "On a Mac: System Settings, General, Sharing, turn off Remote Login if you don't use it.", "Block the port with the firewall commands below if you don't need it from another device."] });
+  if (kind === "printer" && has(9100))
+    add({ id: "printer-raw", severity: "low", port: 9100, title: "Anyone on the network can print", why: "Port 9100 takes print jobs with no login, so any device here can use the printer, change its settings or read what is queued.", steps: ["In the printer's settings page, turn off \"raw\" or \"port 9100\" printing and use IPP instead, which most printers also offer.", UPDATE] });
+
   for (const n of [3306, 5432, 6379, 27017])
-    if (has(n)) add({ id: "database", severity: "medium", port: n, title: `${SERVICE[n]} is reachable`, why: "A database answering on the network is a common leftover from a project. Redis and MongoDB in particular often have no password by default.", steps: ["If it's a development project, set it to listen on 127.0.0.1 only.", "Otherwise make sure it has a password and isn't forwarded by the router."] });
+    if (has(n)) add({ id: "database", severity: n === 6379 || n === 27017 ? "high" : "medium", port: n, title: `${SERVICE[n]} is reachable`, why: "A database answering on the network is a common leftover from a project. Redis and MongoDB in particular often have no password by default.", steps: ["If it's a development project, set it to listen on 127.0.0.1 only.", "Otherwise make sure it has a password and isn't forwarded by the router."] });
 
   const upnp = d.ports.find((p) => p.port === 1900 || p.port === 49152 || /upnp/i.test(`${p.service} ${p.product}`));
   if (kind === "router" && upnp)
@@ -200,11 +231,14 @@ export function checkDevice(d: Device, gateway?: string): DeviceReport {
   if (login && !issues.some((i) => i.id === "router-http" || i.id === "http-admin"))
     add({ id: "login-http", severity: "low", port: login.port, title: "A login page without encryption", why: `${what[0].toUpperCase()}${what.slice(1)} has a login page${login.title ? ` ("${login.title}")` : ""} on plain HTTP, so the password crosses the network readable by anything on the Wi-Fi.`, steps: ["Change its password from the default.", "Turn on HTTPS in its settings if it offers it, and use that address instead."] });
 
-  if ((kind === "unknown" || c.confidence === "guess") && !d.hostname && !d.details?.name)
+  const privateMac = !!d.mac && isRandomMac(d.mac);
+  if (privateMac && (kind === "phone" || kind === "computer" || kind === "unknown") && !d.hostname && !d.details?.name)
+    add({ id: "private-mac", severity: "info", title: "Uses a private Wi-Fi address", why: "Phones, tablets and laptops hide their real hardware address on purpose, so every network sees a different one. That's normal. The only cost is that the maker can't be named.", steps: ["Check it's yours: turn Wi-Fi off on your phone or laptop and see if it drops off the list.", "If it never matches one of yours, change the Wi-Fi password."] });
+  else if ((kind === "unknown" || c.confidence === "guess") && !d.hostname && !d.details?.name)
     add({ id: "unknown", severity: "low", title: "Do you know what this is?", why: d.ports.length ? "Nothing says what this device is. It's worth checking it's yours." : "Nothing says what this device is, and it has no open services to identify it by. Most often it's a phone or laptop with a private address, but check.", steps: ["Look in your router's app or settings for its list of connected devices; it often shows names.", "Unplug or turn off devices one at a time and scan again to see which one disappears.", "If it isn't yours, change your Wi-Fi password and reconnect your own devices."] });
 
   issues.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
-  return { ...d, kind, vendor: c.vendor, confidence: c.confidence, reasons: c.why, issues, worst: issues[0]?.severity ?? null };
+  return { ...d, kind, privateMac, vendor: c.vendor, confidence: c.confidence, reasons: c.why, issues, worst: issues[0]?.severity ?? null };
 }
 
 export type Report = { scan: Scan; devices: DeviceReport[]; network: Issue[]; issues: Issue[] };
@@ -213,7 +247,8 @@ export function analyse(scan: Scan): Report {
   const gateway = scan.gateway ?? guessGateway(scan);
   const devices = scan.devices.map((d) => checkDevice(d, gateway));
   const network: Issue[] = [];
-  const gadgets = devices.filter((d) => ["camera", "smart", "tv", "speaker"].includes(d.kind));
+  // Gadgets already on their own network (the scan says so) are not the problem.
+  const gadgets = devices.filter((d) => ["camera", "smart", "tv", "speaker"].includes(d.kind) && (d.zone ?? "main") === "main");
   const people = devices.filter((d) => ["computer", "phone", "nas"].includes(d.kind));
   if (gadgets.length >= 3 && people.length)
     network.push({

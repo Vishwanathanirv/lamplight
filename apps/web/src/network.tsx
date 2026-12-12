@@ -1,10 +1,11 @@
 import { useState, type CSSProperties } from "react";
 import { useNavigate } from "react-router";
-import { isCgnat, isPrivate, KIND_NAME, serviceName, wifiVerdict, type DeviceReport, type Internet, type Kind, type Report } from "@lamplight/core";
+import { isCgnat, isPrivate, KIND_NAME, serviceName, toCsv, toMarkdown, UNSEEN, wifiVerdict, type DeviceReport, type Internet, type Kind, type Report } from "@lamplight/core";
+import { RouterChecklist } from "./fixguide";
 import { ScoreRing } from "./device";
-import { displayName, gradeOf, issueKey, keyOf, scoreOf, useDone, useHome, usePlaces } from "./lib";
-import { toneOf } from "./plan";
-import { DeviceRow, Section, SubHeader, WHEN } from "./sheets";
+import { displayName, gradeOf, issueKey, keyOf, scoreOf, useDone, useHardening, useHome, usePlaces, useZones } from "./lib";
+import { toneOf } from "./icons";
+import { DeviceRow, Section, SubHeader } from "./sheets";
 
 function Bars({ rows }: { rows: { label: string; n: number; tone?: string }[] }) {
   const max = Math.max(1, ...rows.map((r) => r.n));
@@ -31,19 +32,6 @@ const count = <T,>(items: T[], key: (t: T) => string | undefined) => {
   }
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 };
-
-/** A plain-text report anyone can read, to keep or send. */
-function markdown(r: Report, name: (d: DeviceReport) => string, done: Record<string, number>) {
-  const lines = [`# Lamplight report`, ``, `${r.devices.length} devices${r.scan.network ? ` on ${r.scan.network}` : ""}, scanned ${new Date(r.scan.at).toLocaleString()}.`, ``, `## Devices`, ``, `| Device | Type | Address | Hardware ID | To fix |`, `| --- | --- | --- | --- | --- |`];
-  for (const d of r.devices) lines.push(`| ${name(d)}${d.details?.model ? ` (${d.details.model})` : ""} | ${KIND_NAME[d.kind]} | ${d.ip} | ${d.mac ?? ""} | ${d.issues.filter((i) => i.severity !== "info" && !done[issueKey(keyOf(d), i)]).length} |`);
-  lines.push(``, `## What to do`);
-  for (const i of r.issues.filter((x) => x.severity !== "info")) {
-    const d = r.devices.find((x) => x.ip === i.ip);
-    const k = issueKey(d ? keyOf(d) : undefined, i);
-    lines.push(``, `### ${done[k] ? "~~" : ""}${i.title}${done[k] ? "~~ (done)" : ""}`, ``, `${d ? name(d) : "Whole network"}, ${WHEN[i.severity].toLowerCase()}.`, ``, i.why, ``, ...i.steps.map((s) => `- ${s}`));
-  }
-  return lines.join("\n") + "\n";
-}
 
 function save(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -169,8 +157,12 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
   const places = usePlaces();
   const done = useDone();
   const name = (d: DeviceReport) => displayName(d, places[keyOf(d)]);
+  const [hide, setHide] = useState(true);
+  const isFixed = (k: string | undefined, i: { id: string; port?: number }) => !!done[issueKey(k, i)];
   const leftOf = (d: DeviceReport) => d.issues.filter((i) => i.severity !== "info" && !done[issueKey(keyOf(d), i)]);
-  const netLeft = report.network.filter((i) => i.severity !== "info" && !done[issueKey(undefined, i)]);
+  const { zones } = useZones(report.devices);
+  const hard = useHardening(report, zones);
+  const netLeft = report.network.filter((i) => i.severity !== "info" && !done[issueKey(undefined, i)] && !(i.id === "guest-network" && hard.separated));
   // The network is as safe as its weakest devices: average the scores, then take off whole-network problems.
   const scores = report.devices.map((d) => scoreOf(leftOf(d)));
   const score = Math.max(0, Math.round((scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length)) * 0.6 + Math.min(...scores, 100) * 0.4) - netLeft.reduce((n, i) => n + (i.severity === "medium" ? 8 : 3), 0));
@@ -225,6 +217,12 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
       {router && (
         <Section title="Your router">
           <DeviceRow d={router} onPick={onPick} left={leftOf(router).length} />
+          <p className="mt-2 px-2 text-[13px] font-semibold text-muted">Worth checking, the scan can't see these from inside:</p>
+          <div className="px-2">
+            {UNSEEN.map((t) => (
+              <RouterChecklist key={t} topic={t} />
+            ))}
+          </div>
           <p className="mt-1 px-2 text-[13px] text-muted">
             {router.details?.model ? `${router.details.model}${router.details.maker ? ` by ${router.details.maker}` : ""}. ` : ""}Every device's traffic goes through it, so its problems count double.
           </p>
@@ -274,18 +272,25 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
       )}
 
       <Section title="Keep a copy">
+        <label className="mb-2.5 flex items-start gap-2.5 text-[13.5px] text-muted">
+          <input type="checkbox" className="mt-1" checked={hide} onChange={(e) => setHide(e.target.checked)} />
+          <span>Hide hardware addresses and device names in the checklist and the spreadsheet, so they are safe to share.</span>
+        </label>
         <button className="btn btn-accent mb-2 w-full" onClick={() => navigate("/report")}>
           Open the full security report
         </button>
         <div className="flex flex-wrap gap-2">
-          <button className="btn" onClick={() => save(`lamplight-report-${now.scan.at.slice(0, 10)}.md`, markdown(report, name, done), "text/markdown")}>
-            Download the report
+          <button className="btn" onClick={() => save(`lamplight-checklist-${now.scan.at.slice(0, 10)}.md`, toMarkdown(report, { redact: hide, label: name, fixed: isFixed }), "text/markdown")}>
+            Download the checklist
+          </button>
+          <button className="btn" onClick={() => save(`lamplight-${now.scan.at.slice(0, 10)}.csv`, toCsv(report, { redact: hide, label: name, fixed: isFixed }), "text/csv")}>
+            Download as a spreadsheet
           </button>
           <button className="btn" onClick={() => save(`lamplight-${now.scan.at.slice(0, 10)}.json`, JSON.stringify(now.scan, null, 2), "application/json")}>
             Download the scan
           </button>
         </div>
-        <p className="mt-1.5 text-[12.5px] text-faint">The report is plain text with every device and every step, ready to print or send.</p>
+        <p className="mt-1.5 text-[12.5px] text-faint">The scan file keeps your real hardware addresses. Keep it to compare with next week's scan, and don't share it. Nothing you load here is put in the page address.</p>
       </Section>
     </div>
   );
