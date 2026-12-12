@@ -14,6 +14,8 @@ Live: https://home-network-guardian.vercel.app (three simulated networks)
 - Confirms the worst problems with read-only checks. Version-based CVE matches are marked possible
 - Compares two scans to show who joined and what was fixed
 - Reads the scanner's file, `nmap -oX` XML, `arp -a` and router lease lists. Files that define XML entities or are huge are refused
+- Nothing to install: paste what `arp -a` (or `ip neigh`) prints, or your router's lease list, and the map fills in
+- Router walkthrough: pick your router (Airtel Xstream, JioFiber, TP-Link, ASUS, Netgear, UniFi or other) and tick through every job; each tick takes a problem off the open list
 - Exports a checklist and a spreadsheet that can hide hardware addresses and device names
 - Keys: J and K move between devices, X ticks off the top problem, R shows or hides what it could reach, ? lists them
 - `/rigor` shows what was measured, with the limits

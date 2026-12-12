@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { BRANDS, brandOf, firewall, routerSteps, topicOf, TOPIC_NAME, type Brand, type Issue, type Topic } from "@lamplight/core";
-import { useHome } from "./lib";
+import { BRANDS, brandOf, firewall, routerSteps, topicOf, TOPIC_NAME, UNSEEN, type Brand, type Issue, type Topic } from "@lamplight/core";
+import type { DeviceReport } from "@lamplight/core";
+import { issueKey, keyOf, toggleDone, useDone, useHardening, useHome, useZones } from "./lib";
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [ok, setOk] = useState(false);
@@ -88,5 +89,75 @@ export function Extras({ issue }: { issue: Issue }) {
       {topic && <RouterChecklist topic={topic} />}
       {issue.port && FIREWALL_IDS.has(issue.id) && <FirewallCommands port={issue.port} />}
     </>
+  );
+}
+
+/**
+ * Every router job in one place, for the brand picked. A tick on a job the scan found takes it off the
+ * list and moves the score; the jobs a scan can't see from inside are ticked for your own record.
+ */
+export function RouterWalkthrough({ router }: { router: DeviceReport }) {
+  const { report } = useHome();
+  const done = useDone();
+  const { zones } = useZones(report.devices);
+  const hard = useHardening(report, zones);
+  const [brand, setBrand] = useState<Brand>(() => brandOf(router));
+  const rk = keyOf(router);
+  const found = new Map<Topic, { key: string; issue: Issue }[]>();
+  for (const [k, list] of [
+    [rk, router.issues],
+    [undefined, report.network],
+  ] as const)
+    for (const i of list) {
+      const t = topicOf(i.id);
+      if (t && i.severity !== "info") found.set(t, [...(found.get(t) ?? []), { key: issueKey(k, i), issue: i }]);
+    }
+  const jobs: { topic: Topic; keys: string[]; seen: boolean }[] = [
+    ...[...found].map(([topic, l]) => ({ topic, keys: l.map((x) => x.key), seen: true })),
+    ...UNSEEN.filter((t) => !found.has(t)).map((topic) => ({ topic, keys: [issueKey(rk, { id: `unseen-${topic}` })], seen: false })),
+  ];
+  const tick = (keys: string[], target: boolean) => keys.forEach((k) => !!done[k] !== target && toggleDone(k));
+  const finished = jobs.filter((j) => j.keys.every((k) => !!done[k])).length;
+  return (
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <label className="block text-[12.5px] font-semibold text-muted">
+          Your router
+          <select className="field mt-1 block py-1 text-[14px] font-normal text-ink" value={brand} onChange={(e) => setBrand(e.target.value as Brand)} aria-label="Router brand">
+            {BRANDS.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-[13.5px] text-muted" role="status" aria-label="Router walkthrough progress">
+          {finished} of {jobs.length} done. <b className="text-ink tabular-nums">{hard.open}</b> {hard.open === 1 ? "problem" : "problems"} open.
+        </p>
+      </div>
+      <ol className="mt-3 space-y-2">
+        {jobs.map((j) => {
+          const on = j.keys.every((k) => !!done[k]);
+          return (
+            <li key={j.topic} className="rounded-xl border border-line bg-panel-2 px-3 py-2">
+              <label className="flex cursor-pointer items-start gap-2.5">
+                <input type="checkbox" className="mt-1" checked={on} onChange={() => tick(j.keys, !on)} aria-label={`Done: ${TOPIC_NAME[j.topic]}`} />
+                <span className="min-w-0">
+                  <span className={`text-[14px] font-semibold ${on ? "text-muted line-through" : ""}`}>{TOPIC_NAME[j.topic]}</span>
+                  <span className="ml-2 text-[12.5px] text-muted">{j.seen ? "found by the scan" : "a scan can't see this; tick for your own record"}</span>
+                </span>
+              </label>
+              {!on && (
+                <ol className="mt-2 list-decimal space-y-1 pl-9 text-[14px] leading-relaxed">
+                  {routerSteps(brand, j.topic).map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ol>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

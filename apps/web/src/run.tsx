@@ -217,6 +217,24 @@ export function ScansSheet({ onClose }: { onClose: () => void }) {
         ))}
       </div>
 
+      {/* Nothing to install: the commands below are built into every computer. */}
+      <div className="mt-4 rounded-2xl border border-line p-4">
+        <h3 className="font-bold">Nothing to install: paste what your computer already knows</h3>
+        <p className="mt-1.5 text-[13.5px] text-muted">
+          Run this in a terminal, copy what it prints and paste it below. It lists the devices your computer has talked to lately, without their open ports. Your router's lease list works too (in its admin page, look for DHCP clients).
+        </p>
+        <Cmd os={os}>{os === "linux" ? "ip neigh" : "arp -a"}</Cmd>
+        <textarea className="field mt-2 h-28 font-mono text-[12.5px]" spellCheck={false} placeholder="Paste here: the output of arp -a, your router's lease list, scan JSON or nmap XML" value={text} onChange={(e) => setText(e.target.value)} aria-label="Scan contents" />
+        {error && (
+          <p className="mt-1.5 text-[14px] font-semibold text-risk" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="btn mt-2" disabled={!text.trim()} onClick={() => load(`Pasted ${new Date().toLocaleDateString()}`, text)}>
+          Show it on the map
+        </button>
+      </div>
+
       {/* The quickest path: paste two lines. Windows doesn't block this like a downloaded file. */}
       <div className="mt-4 rounded-2xl border border-accent/40 bg-[color-mix(in_oklab,var(--accent)_7%,transparent)] p-4">
         <div className="flex items-center gap-2">
@@ -355,15 +373,6 @@ export function ScansSheet({ onClose }: { onClose: () => void }) {
             />
           </label>
         </div>
-        <textarea className="field mt-2 h-24 font-mono text-[12.5px]" spellCheck={false} placeholder="Or paste scan JSON, nmap XML or the output of arp -a" value={text} onChange={(e) => setText(e.target.value)} aria-label="Scan contents" />
-        {error && (
-          <p className="mt-1.5 text-[14px] font-semibold text-risk" role="alert">
-            {error}
-          </p>
-        )}
-        <button className="btn mt-2" disabled={!text.trim()} onClick={() => load(`Pasted ${new Date().toLocaleDateString()}`, text)}>
-          Show it on the map
-        </button>
       </Section>
 
       <Section title="Try the commands without scanning">
@@ -412,7 +421,7 @@ export function ScansSheet({ onClose }: { onClose: () => void }) {
           <div>
             <dt className="font-semibold">Your ARP table: no scanning at all</dt>
             <dd className="text-muted">
-              Lists devices your computer has talked to recently, without their services. Paste the output above.
+              Lists devices your computer has talked to recently, without their services. Paste the output in the box at the top.
               <Cmd os={os}>{os === "linux" ? "ip neigh" : "arp -a"}</Cmd>
             </dd>
           </div>

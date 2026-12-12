@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { useNavigate } from "react-router";
-import { isCgnat, isPrivate, KIND_NAME, serviceName, toCsv, toMarkdown, UNSEEN, wifiVerdict, type DeviceReport, type Internet, type Kind, type Report } from "@lamplight/core";
-import { RouterChecklist } from "./fixguide";
+import { isCgnat, isPrivate, KIND_NAME, serviceName, toCsv, toMarkdown, wifiVerdict, type DeviceReport, type Internet, type Kind, type Report } from "@lamplight/core";
+import { RouterWalkthrough } from "./fixguide";
 import { ScoreRing } from "./device";
 import { displayName, gradeOf, issueKey, keyOf, scoreOf, useDone, useHardening, useHome, usePlaces, useZones } from "./lib";
 import { toneOf } from "./icons";
@@ -216,11 +216,8 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
       {router && (
         <Section title="Your router">
           <DeviceRow d={router} onPick={onPick} left={leftOf(router).length} />
-          <p className="mt-2 px-2 text-[13px] font-semibold text-muted">Worth checking, the scan can't see these from inside:</p>
-          <div className="px-2">
-            {UNSEEN.map((t) => (
-              <RouterChecklist key={t} topic={t} />
-            ))}
+          <div className="mt-3 px-2">
+            <RouterWalkthrough router={router} />
           </div>
           <p className="mt-1 px-2 text-[13px] text-muted">
             {router.details?.model ? `${router.details.model}${router.details.maker ? ` by ${router.details.maker}` : ""}. ` : ""}Every device's traffic goes through it, so its problems count double.

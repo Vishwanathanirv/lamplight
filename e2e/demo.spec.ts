@@ -183,7 +183,7 @@ test("the network page grades the home and exports a checklist that hides identi
   await expect(beam.getByText("Router to the internet:")).toBeAttached();
   await expect(details(page).getByText(/10\s*lights are on in this home/)).toBeVisible();
   // Things the scan can't see from inside come with the router's own menus.
-  await expect(details(page).getByText(/Turn off WPS: /)).toBeVisible();
+  await expect(details(page).getByText(/Turn off WPS/).first()).toBeVisible();
   const read = async (name: RegExp) => {
     const download = page.waitForEvent("download");
     await details(page).getByRole("button", { name }).click();
@@ -201,7 +201,7 @@ test("the network page grades the home and exports a checklist that hides identi
   expect(csv.name).toMatch(/\.csv$/);
   expect(csv.text).not.toContain("18:80:25:6E:03:9C");
   expect(csv.text).toContain("18:80:25:XX:XX:XX");
-  await details(page).getByRole("checkbox").uncheck();
+  await details(page).getByRole("checkbox", { name: /^Hide hardware addresses/ }).uncheck();
   expect((await read(/Download the checklist/)).text).toContain("18:80:25:6E:03:9C");
 
   await page.goto("/scans");
@@ -359,4 +359,31 @@ test("the security report lists devices, CVEs and fixes, and opens from the netw
   await expect(page.getByRole("heading", { name: "What to do, most urgent first" })).toBeVisible();
   // A known-vulnerability link points to the public database.
   await expect(page.getByRole("link", { name: /CVE-2016-7406/ }).first()).toHaveAttribute("href", "https://nvd.nist.gov/vuln/detail/CVE-2016-7406");
+});
+
+test("the router walkthrough lists every router job for the chosen brand and ticking takes problems off the open list", async ({ page }) => {
+  await page.goto("/network");
+  const status = page.getByRole("status", { name: "Router walkthrough progress" });
+  await expect(status).toContainText(/^0 of \d+ done\. \d+ problems? open\./);
+  const open = async () => Number((await status.textContent())!.match(/(\d+) problems? open/)![1]);
+  const before = await open();
+  await page.getByRole("combobox", { name: "Router brand" }).selectOption({ label: "TP-Link" });
+  await expect(page.getByText(/Remote Management/).first()).toBeVisible();
+  const boxes = page.getByRole("checkbox", { name: /^Done: / });
+  const n = await boxes.count();
+  expect(n).toBeGreaterThanOrEqual(3);
+  for (let i = 0; i < n; i++) await boxes.nth(i).check();
+  await expect(status).toContainText(new RegExp(`^${n} of ${n} done`));
+  // The example home has router problems the scan found; ticking them takes them off the open list.
+  await expect(page.getByText("found by the scan").first()).toBeVisible();
+  expect(await open()).toBeLessThan(before);
+});
+
+test("the scan page leads with the paste box that needs nothing installed", async ({ page }) => {
+  await page.goto("/scans");
+  const heading = page.getByRole("heading", { name: "Nothing to install: paste what your computer already knows" });
+  await expect(heading).toBeVisible();
+  const pasteTop = await page.getByLabel("Scan contents").boundingBox();
+  const easiest = await page.getByRole("heading", { name: "Paste two lines" }).boundingBox();
+  expect(pasteTop!.y).toBeLessThan(easiest!.y);
 });
