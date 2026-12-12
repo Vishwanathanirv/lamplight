@@ -64,16 +64,20 @@ test("tapping a gadget shows what it could reach, and moving it to its own netwo
   await expect(details(page).getByLabel("Tag")).toHaveValue("Porch");
 });
 
-test("keeping gadgets apart lowers what a weak gadget can reach and clears the shared-network advice", async ({ page }) => {
+test("the what-if shows both scores, says it is a simulation, and leaves the real score alone", async ({ page }) => {
   await page.goto("/");
-  await expect(details(page).getByText("one weak gadget could reach 4 of your own devices")).toBeVisible();
+  await expect(details(page).getByText(/one weak gadget could reach 4 of your own devices/)).toBeVisible();
+  const real = await details(page).locator("[data-score]").first().getAttribute("data-score");
   await expect(details(page).getByText(/smart gadgets share a network with your computers/)).toBeVisible();
-  await page.getByRole("switch", { name: "Keep gadgets apart" }).click();
-  await expect(details(page).getByText("no gadget can reach your own devices")).toBeVisible();
-  await expect(details(page).getByText(/smart gadgets share a network with your computers/)).toHaveCount(0);
-  await expect(page.getByText("kept apart from your devices")).toBeVisible();
-  await page.getByRole("switch", { name: "Keep gadgets apart" }).click();
-  await expect(details(page).getByText("one weak gadget could reach 4 of your own devices")).toBeVisible();
+  await page.getByRole("switch", { name: "What if: keep gadgets apart" }).click();
+  await expect(details(page).getByText(/no gadget can reach your own devices/)).toBeVisible();
+  await expect(details(page).getByText("What-if simulation only. Your actual network is unchanged.")).toBeVisible();
+  await expect(details(page).locator("[data-whatif]")).toBeVisible();
+  expect(await details(page).locator("[data-score]").first().getAttribute("data-score")).toBe(real);
+  await expect(page.getByText("kept apart (assumed)")).toBeVisible();
+  await page.getByRole("switch", { name: "What if: keep gadgets apart" }).click();
+  await expect(details(page).getByText(/one weak gadget could reach 4 of your own devices/)).toBeVisible();
+  await expect(details(page).locator("[data-whatif]")).toHaveCount(0);
 });
 
 test("ticking a problem off updates the headline and the lamps, and the fix has router steps", async ({ page }) => {
@@ -174,7 +178,7 @@ test("what changed lists who joined, what opened, and compares with last week", 
 
 test("the network page grades the home and exports a checklist that hides identifiers by default", async ({ page }) => {
   await page.goto("/network");
-  await expect(details(page).getByText(/Safety grade [A-F]/)).toBeVisible();
+  await expect(details(page).getByText(/Hardening score \d+ \([A-F]\)/)).toBeVisible();
   const beam = details(page).getByRole("list", { name: "How fast the way out of your home is" });
   await expect(beam.getByText("Router to the internet:")).toBeAttached();
   await expect(details(page).getByText(/10\s*lights are on in this home/)).toBeVisible();
@@ -224,7 +228,7 @@ test("the developer network: Docker, Ollama, Jupyter and Redis are flagged with 
   await page.goto("/?device=192.168.1.21");
   await details(page).getByRole("tab", { name: /Fix/ }).click();
   await expect(details(page).getByText("Docker is open to the whole network")).toBeVisible();
-  await details(page).getByText("Block port 2375 on this computer").click();
+  await details(page).getByText("Block port 2375, on the device that has it").click();
   await expect(details(page).getByText(/netsh advfirewall firewall add rule name="Lamplight block 2375"/)).toBeVisible();
   await expect(details(page).getByText(/sudo ufw deny in proto tcp to any port 2375/)).toBeVisible();
   await expect(details(page).getByText(/sudo pfctl -f \/etc\/pf\.conf/).first()).toBeVisible();
@@ -243,7 +247,7 @@ test("the measured page shows figures from the run and says what can't be done",
   const main = page.getByRole("region", { name: "Measured" });
   await expect(main.getByRole("heading", { name: "Measured", exact: true })).toBeVisible();
   await expect(main.getByText(/simulated and written by hand/)).toBeVisible();
-  await expect(main.getByText(/\d+\.\d% of|\d+ of \d+ named right/).first()).toBeVisible();
+  await expect(main.getByText("named right", { exact: true })).toBeVisible();
   await expect(main.getByText("Entity that reads a local file (XXE)")).toBeVisible();
   await expect(main.getByText("Refused").first()).toBeVisible();
   await expect(main.getByText("Segmented network with separate gadget and guest networks")).toBeVisible();

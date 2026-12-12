@@ -31,8 +31,6 @@ export function isolateGadgets(devices: DeviceReport[], chosen: Record<string, Z
   return next;
 }
 
-const subnet = (ip: string) => ip.split(".").slice(0, 3).join(".");
-
 export type Blast = {
   from: string;
   /** Devices it could reach, by IP. The router is left out: everything reaches it. */
@@ -47,8 +45,9 @@ export type Blast = {
 /**
  * What an attacker who takes over one device can reach next. Rules, kept simple and stated in the app:
  * the main network reaches itself and the gadget network; the gadget network reaches itself only;
- * the guest network reaches nothing (guest devices are kept apart from each other too); a separate
- * subnet is treated as separate. Router firewalls can differ, so this is the usual home setup.
+ * the guest network reaches nothing (guest devices are kept apart from each other too). Separate
+ * address ranges are not trusted to be separate, since a /22 can span several. Router firewalls can
+ * differ, so this is the usual home setup, not a test.
  */
 export function blastRadius(devices: DeviceReport[], fromIp: string, chosen: Record<string, Zone> = {}, gateway?: string): Blast {
   const from = devices.find((d) => d.ip === fromIp);
@@ -60,7 +59,7 @@ export function blastRadius(devices: DeviceReport[], fromIp: string, chosen: Rec
     if (d.ip === from.ip || d.ip === gw || d.kind === "router") continue;
     const dz = zoneOf(d, chosen);
     let reach = false;
-    if (fz === "main") reach = dz === "iot" || (dz === "main" && subnet(d.ip) === subnet(from.ip));
+    if (fz === "main") reach = dz === "iot" || dz === "main";
     else if (fz === "iot") reach = dz === "iot";
     if (reach) {
       out.targets.push(d.ip);

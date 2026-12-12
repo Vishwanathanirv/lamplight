@@ -1,5 +1,5 @@
 import { KIND_NAME, SEVERITY_RANK, type DeviceReport, type Issue, type Severity } from "@lamplight/core";
-import { activity, displayName, gradeOf, issueKey, keyOf, scoreOf, useDone, useHome, usePlaces } from "./lib";
+import { activity, displayName, gradeOf, issueKey, keyOf, scoreOf, useDone, useHardening, useHome, usePlaces, useZones } from "./lib";
 import { WHEN } from "./sheets";
 
 /*
@@ -22,9 +22,10 @@ export function ReportPage({ onClose }: { onClose: () => void }) {
   const name = (d: DeviceReport) => displayName(d, places[keyOf(d)]);
   const openIssues = (d: DeviceReport) => d.issues.filter((i) => i.severity !== "info" && !done[issueKey(keyOf(d), i)]);
 
-  const scores = report.devices.map((d) => scoreOf(openIssues(d)));
+  const { zones } = useZones(report.devices);
+  const hard = useHardening(report, zones);
   const net = report.network.filter((i) => i.severity !== "info" && !done[issueKey(undefined, i)]);
-  const grade = Math.max(0, Math.round((scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length)) * 0.6 + Math.min(...scores, 100) * 0.4) - net.reduce((n, i) => n + (i.severity === "medium" ? 8 : 3), 0));
+  const grade = hard.score;
 
   const all = [...report.devices.flatMap((d) => openIssues(d).map((i) => ({ i, d }))), ...net.map((i) => ({ i, d: undefined as DeviceReport | undefined }))];
   const bySev = (["critical", "high", "medium", "low"] as const).map((s) => [s, all.filter((x) => x.i.severity === s).length] as const);

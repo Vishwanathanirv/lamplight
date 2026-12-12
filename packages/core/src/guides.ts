@@ -143,13 +143,17 @@ export type Firewall = { ufw: string; nft: string; pf: string; win: string };
 /**
  * Commands that block one port from the rest of the network on this computer. They block inbound
  * traffic on every interface except the loopback one, so the app still works for you on this machine.
+ * Running one twice does not add the rule twice. They have not been run on any real computer.
  */
 export function firewall(port: number, proto: "tcp" | "udp" = "tcp"): Firewall | null {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   return {
-    ufw: `sudo ufw deny in proto ${proto} to any port ${port}\nsudo ufw reload`,
-    nft: `sudo nft add table inet lamplight\nsudo nft 'add chain inet lamplight input { type filter hook input priority 0; policy accept; }'\nsudo nft add rule inet lamplight input iifname != "lo" ${proto} dport ${port} drop`,
-    win: `netsh advfirewall firewall add rule name="Lamplight block ${port}" dir=in action=block protocol=${proto.toUpperCase()} localport=${port}`,
-    pf: `echo 'block drop in quick on ! lo0 proto ${proto} from any to any port ${port}' | sudo tee -a /etc/pf.conf\nsudo pfctl -f /etc/pf.conf\nsudo pfctl -e`,
+    ufw: `sudo ufw deny in proto ${proto} to any port ${port}\nsudo ufw enable`,
+    nft: `sudo nft add table inet lamplight\nsudo nft 'add chain inet lamplight input { type filter hook input priority 0; policy accept; }'\nsudo nft list chain inet lamplight input | grep -q '${proto} dport ${port} ' || sudo nft add rule inet lamplight input iifname != "lo" ${proto} dport ${port} drop`,
+    win: `netsh advfirewall firewall delete rule name="Lamplight block ${port}"\nnetsh advfirewall firewall add rule name="Lamplight block ${port}" dir=in action=block protocol=${proto.toUpperCase()} localport=${port}`,
+    pf: `grep -q 'proto ${proto} from any to any port ${port}
+  };
+}
+ /etc/pf.conf || echo 'block drop in quick on ! lo0 proto ${proto} from any to any port ${port}' | sudo tee -a /etc/pf.conf\nsudo pfctl -f /etc/pf.conf\nsudo pfctl -e`,
   };
 }

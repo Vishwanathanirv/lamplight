@@ -1,4 +1,6 @@
 {
+  "ran": "2026-12-12",
+  "node": "v24.21.0",
   "profiles": {
     "total": 69,
     "kinds": 10
@@ -13,62 +15,72 @@
         {
           "kind": "router",
           "profiles": 8,
-          "recall": 1,
-          "precision": 1
+          "found": 8,
+          "said": 8,
+          "right": 8
         },
         {
           "kind": "computer",
           "profiles": 8,
-          "recall": 1,
-          "precision": 1
+          "found": 8,
+          "said": 8,
+          "right": 8
         },
         {
           "kind": "phone",
           "profiles": 7,
-          "recall": 1,
-          "precision": 0.875
+          "found": 7,
+          "said": 8,
+          "right": 7
         },
         {
           "kind": "tv",
           "profiles": 8,
-          "recall": 0.875,
-          "precision": 1
+          "found": 7,
+          "said": 7,
+          "right": 7
         },
         {
           "kind": "speaker",
           "profiles": 5,
-          "recall": 1,
-          "precision": 1
+          "found": 5,
+          "said": 5,
+          "right": 5
         },
         {
           "kind": "camera",
           "profiles": 8,
-          "recall": 1,
-          "precision": 1
+          "found": 8,
+          "said": 8,
+          "right": 8
         },
         {
           "kind": "printer",
           "profiles": 6,
-          "recall": 1,
-          "precision": 1
+          "found": 6,
+          "said": 6,
+          "right": 6
         },
         {
           "kind": "nas",
           "profiles": 5,
-          "recall": 1,
-          "precision": 1
+          "found": 5,
+          "said": 5,
+          "right": 5
         },
         {
           "kind": "console",
           "profiles": 3,
-          "recall": 1,
-          "precision": 1
+          "found": 3,
+          "said": 3,
+          "right": 3
         },
         {
           "kind": "smart",
           "profiles": 11,
-          "recall": 1,
-          "precision": 1
+          "found": 11,
+          "said": 11,
+          "right": 11
         }
       ],
       "wrong": [
@@ -95,26 +107,26 @@
     {
       "hosts": 100,
       "xmlKB": 124,
-      "xmlMs": 8.75,
+      "xmlMs": 10.53,
       "jsonKB": 52,
-      "jsonMs": 0.84,
-      "xmlMBs": 13.79
+      "jsonMs": 0.72,
+      "xmlMBs": 11.47
     },
     {
       "hosts": 1000,
       "xmlKB": 1234,
-      "xmlMs": 82.4,
+      "xmlMs": 94.98,
       "jsonKB": 520,
-      "jsonMs": 6.12,
-      "xmlMBs": 14.63
+      "jsonMs": 6.36,
+      "xmlMBs": 12.69
     },
     {
       "hosts": 4000,
       "xmlKB": 4939,
-      "xmlMs": 278.83,
+      "xmlMs": 381.55,
       "jsonKB": 2083,
-      "jsonMs": 27.16,
-      "xmlMBs": 17.3
+      "jsonMs": 28.53,
+      "xmlMBs": 12.64
     }
   ],
   "hostile": [
@@ -122,28 +134,46 @@
       "name": "Entity that reads a local file (XXE)",
       "refused": true,
       "code": "unsafe",
-      "ms": 0.01
+      "ms": 0.02
     },
     {
       "name": "Entity expansion bomb (billion laughs)",
       "refused": true,
       "code": "unsafe",
-      "ms": 0.01
+      "ms": 0.02
     },
     {
       "name": "External DOCTYPE",
       "refused": true,
       "code": "unsafe",
-      "ms": 0.01
+      "ms": 0.02
     },
     {
       "name": "200,000 levels of nesting",
       "refused": true,
       "code": "too-deep",
-      "ms": 1.22
+      "ms": 1.46
     },
     {
-      "name": "25 MB file",
+      "name": "200,000 comments that never close",
+      "refused": true,
+      "code": "not-a-scan",
+      "ms": 2.81
+    },
+    {
+      "name": "200,000 instructions that never close",
+      "refused": true,
+      "code": "not-a-scan",
+      "ms": 2.87
+    },
+    {
+      "name": "500,000 tiny elements",
+      "refused": true,
+      "code": "too-many",
+      "ms": 223.97
+    },
+    {
+      "name": "9 MB of nothing",
       "refused": true,
       "code": "too-big",
       "ms": 0.01
@@ -158,13 +188,13 @@
       "name": "Broken JSON",
       "refused": true,
       "code": "bad-json",
-      "ms": 0.01
+      "ms": 0.02
     },
     {
       "name": "5,000 devices in one scan",
       "refused": true,
       "code": "too-many",
-      "ms": 2.19
+      "ms": 2.21
     }
   ],
   "falseAlarms": [
@@ -182,20 +212,6 @@
       "name": "Segmented network with separate gadget and guest networks",
       "devices": 11,
       "flagged": 0
-    }
-  ],
-  "planted": [
-    {
-      "network": "Flat shared Wi-Fi",
-      "expected": 8,
-      "found": 8,
-      "missed": []
-    },
-    {
-      "network": "Developer workstation on shared Wi-Fi",
-      "expected": 6,
-      "found": 6,
-      "missed": []
     }
   ],
   "limits": [

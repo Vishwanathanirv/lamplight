@@ -207,6 +207,7 @@ export function DeviceSheet({ d, isNew, onClose }: { d: DeviceReport; isNew: boo
                   </>
                 )}
               </p>
+              <p className="mt-1.5 text-[12.5px] text-faint">Assumed from the usual router rules, not tested: the main network reaches itself and the gadget network, the gadget network reaches only itself, and guests reach nothing. Your router may differ.</p>
               {!blast.isolated && zone === "main" && !["computer", "phone", "nas"].includes(d.kind) && <p className="mt-1.5 text-[13.5px] text-muted">Putting it on the gadget network cuts this off. Change Network above, or use "Keep gadgets apart" on the map.</p>}
             </Section>
           )}

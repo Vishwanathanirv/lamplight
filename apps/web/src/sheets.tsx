@@ -101,8 +101,9 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
   const navigate = useNavigate();
   const [open, setOpen] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
-  const { zones } = useZones(report.devices);
+  const { zones, chosen, isolate } = useZones(report.devices);
   const hard = useHardening(report, zones);
+  const real = useHardening(report, chosen);
   const devOf = (i: Issue) => report.devices.find((x) => x.ip === i.ip);
   const keyFor = (i: Issue) => {
     const d = devOf(i);
@@ -157,12 +158,20 @@ export function HomeSheet({ onPick, compact }: { onPick: (ip: string) => void; c
       <p className="mt-1 text-[13.5px] text-muted">
         {now.name}, {new Date(now.scan.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
       </p>
-      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-[14px]" data-score={hard.score}>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-[14px]" data-score={real.score}>
         <span>
-          Hardening score <b className="tabular-nums" style={{ color: hard.score >= 75 ? "var(--ok)" : hard.score >= 55 ? "var(--warn)" : "var(--risk)" }}>{hard.score}</b> <span className="text-faint">({hard.grade})</span>
+          {isolate ? "Hardening score now " : "Hardening score "}
+          <b className="tabular-nums" style={{ color: real.score >= 75 ? "var(--ok)" : real.score >= 55 ? "var(--warn)" : "var(--risk)" }}>{real.score}</b> <span className="text-faint">({real.grade})</span>
+          {isolate && (
+            <>
+              {", what if "}
+              <b className="tabular-nums" data-whatif={hard.score}>{hard.score}</b> <span className="text-faint">({hard.grade})</span>
+            </>
+          )}
         </span>
+        {isolate && <span className="basis-full text-[13px] font-semibold text-warn">What-if simulation only. Your actual network is unchanged.</span>}
         <span className="text-muted">
-          {hard.exposure.worst ? `one weak gadget could reach ${hard.exposure.worst} of your own devices` : "no gadget can reach your own devices"}
+          {hard.exposure.worst ? `one weak gadget could reach ${hard.exposure.worst} of your own devices` : "no gadget can reach your own devices"}{isolate ? "" : " (assumed)"}
         </span>
       </p>
       {now.demo && (

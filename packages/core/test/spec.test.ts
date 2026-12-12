@@ -133,7 +133,10 @@ describe("developer machines left open", () => {
     expect(f.ufw).toContain("sudo ufw deny in proto tcp to any port 11434");
     expect(f.nft).toContain('iifname != "lo" tcp dport 11434 drop');
     expect(f.pf).toContain("block drop in quick on ! lo0 proto tcp from any to any port 11434");
-    expect(f.win).toBe('netsh advfirewall firewall add rule name="Lamplight block 11434" dir=in action=block protocol=TCP localport=11434');
+    expect(f.win).toContain('netsh advfirewall firewall add rule name="Lamplight block 11434" dir=in action=block protocol=TCP localport=11434');
+    expect(f.win).toContain("delete rule");
+    expect(f.ufw).toContain("sudo ufw enable");
+    expect(f.nft).toContain("grep -q");
     expect(firewall(0)).toBeNull();
     expect(firewall(70000)).toBeNull();
     expect(firewall(80.5)).toBeNull();
@@ -167,7 +170,7 @@ describe("blast radius follows the network a device sits on", () => {
     expect(blastRadius(r.devices, "192.168.1.10", zones, "192.168.1.1").targets).toContain("192.168.1.40");
   });
 
-  it("guest devices can reach nothing, and a separate subnet is treated as separate", () => {
+  it("guest devices can reach nothing, and guests are not reachable from the main network", () => {
     const r = report("segmented");
     expect(blastRadius(r.devices, "192.168.30.30", {}, "192.168.1.1").targets).toEqual([]);
     for (const ip of ["192.168.20.20", "192.168.20.21", "192.168.20.22", "192.168.20.23"]) expect(blastRadius(r.devices, ip, {}, "192.168.1.1").valuable).toEqual([]);
@@ -291,5 +294,45 @@ describe("exports keep people's identifiers private and spreadsheets safe", () =
     expect(csvCell('a,"b"')).toBe('"a,""b"""');
     const s = { ...scenario("flat").scan, devices: [{ ...scenario("flat").scan.devices[0], hostname: "=HYPERLINK(\"http://x\")" } as Device] };
     expect(toCsv(analyse(s), { redact: false }).split("\n").some((l) => l.startsWith("=") || l.includes(",=HYP"))).toBe(false);
+  });
+});
+
+describe("review fixes", () => {
+  it("reads a long run of unfinished comments in linear time, and refuses it", () => {
+    const text = "<!--".repeat(200000);
+    const t = performance.now();
+    expect(() => parseNmap(text)).toThrow(/cut off/);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  it("rebuilds the details of a scan file, so odd shapes can't reach the checks", () => {
+    const scan = parseScanJson(JSON.stringify({ devices: [{ ip: "10.0.0.2", details: { web: "x", tls: 5, services: "z" } }], internet: { mappings: {}, wifi: 3 } }));
+    expect(() => analyse(scan)).not.toThrow();
+    expect(scan.devices[0].details?.web).toEqual([]);
+  });
+
+  it("does not turn a huge character reference into a crash", () => {
+    const xml = '<nmaprun><host><status state="up"/><address addr="10.0.0.3" addrtype="ipv4"/><hostnames><hostname name="a&#x110000;b"/></hostnames></host></nmaprun>';
+    expect(parseNmap(xml).devices[0].hostname).toContain("a");
+  });
+
+  it("keeps a main-network device able to reach another on a wider range", () => {
+    const r = analyse({ at: "2026-01-01T00:00:00Z", source: "lamplight", gateway: "192.168.0.1", devices: [{ ip: "192.168.0.1", hostname: "router", ports: [{ port: 80, proto: "tcp" }] }, { ip: "192.168.0.30", hostname: "cam", vendor: "Hikvision", ports: [{ port: 554, proto: "tcp" }] }, { ip: "192.168.1.10", hostname: "laptop", os: "Windows 11", ports: [] }] });
+    expect(blastRadius(r.devices, "192.168.0.30", {}, "192.168.0.1").targets).toContain("192.168.1.10");
+  });
+
+  it("hides names that came from the scan, even inside the written advice", () => {
+    const scan = { at: "2026-01-01T00:00:00Z", source: "lamplight" as const, gateway: "192.168.1.1", devices: [{ ip: "192.168.1.1", hostname: "router", ports: [] }, { ip: "192.168.1.9", hostname: "dads-nas", vendor: "Synology", ports: [{ port: 5000, proto: "tcp" as const }, { port: 23, proto: "tcp" as const }], details: { web: [{ port: 5000, title: "Dad's NAS", login: true }] } }] };
+    const r = analyse(scan);
+    const md = toMarkdown(r, { redact: true });
+    const csv = toCsv(r, { redact: true });
+    expect(md).not.toMatch(/dads-nas|Dad's NAS/i);
+    expect(csv).not.toMatch(/dads-nas|Dad's NAS/i);
+  });
+
+  it("makes firewall commands that do not pile up, and turn ufw on", () => {
+    const f = firewall(6379)!;
+    expect(f.ufw).toContain("ufw enable");
+    expect(f.pf).toContain("grep -q");
   });
 });

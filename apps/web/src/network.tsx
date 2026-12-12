@@ -102,7 +102,7 @@ function InternetPanel({ net, report, onPick, name }: { net?: Internet; report: 
               <button className="text-[12.5px] font-semibold text-accent" onClick={() => setShow(!show)}>
                 {show ? "Hide" : "Show"}
               </button>
-              {shared && <span className="block text-[12.5px] text-muted">Shared with other homes by your provider (carrier-grade NAT), so nobody on the internet can reach your devices directly.</span>}
+              {shared && <span className="block text-[12.5px] text-muted">Shared with other homes by your provider (carrier-grade NAT), so the internet usually can't reach your devices directly. UPnP, IPv6 and tunnel software can change that.</span>}
             </dd>
           </>
         )}
@@ -164,8 +164,7 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
   const hard = useHardening(report, zones);
   const netLeft = report.network.filter((i) => i.severity !== "info" && !done[issueKey(undefined, i)] && !(i.id === "guest-network" && hard.separated));
   // The network is as safe as its weakest devices: average the scores, then take off whole-network problems.
-  const scores = report.devices.map((d) => scoreOf(leftOf(d)));
-  const score = Math.max(0, Math.round((scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length)) * 0.6 + Math.min(...scores, 100) * 0.4) - netLeft.reduce((n, i) => n + (i.severity === "medium" ? 8 : 3), 0));
+  const score = hard.score;
   const atRisk = report.devices
     .map((d) => ({ d, s: scoreOf(leftOf(d)) }))
     .filter((x) => x.s < 100)
@@ -193,7 +192,7 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
       <div className="mt-4 flex items-center gap-4 rounded-2xl bg-panel-2 p-3.5">
         <ScoreRing score={score} size={68} />
         <div className="min-w-0">
-          <div className="text-[1.05rem] font-bold">Safety grade {gradeOf(score)}</div>
+          <div className="text-[1.05rem] font-bold">Hardening score {score} ({gradeOf(score)})</div>
           <p className="text-[13.5px] leading-snug text-muted">
             {atRisk.length ? `${atRisk.length === 5 ? "At least 5" : atRisk.length} device${atRisk.length === 1 ? "" : "s"} need${atRisk.length === 1 ? "s" : ""} attention. Fixing the weakest one raises the grade most.` : "Nothing left to fix. Scan again after new devices join."}
           </p>
@@ -274,7 +273,7 @@ export function NetworkSheet({ onClose, onPick }: { onClose: () => void; onPick:
       <Section title="Keep a copy">
         <label className="mb-2.5 flex items-start gap-2.5 text-[13.5px] text-muted">
           <input type="checkbox" className="mt-1" checked={hide} onChange={(e) => setHide(e.target.checked)} />
-          <span>Hide hardware addresses and device names in the checklist and the spreadsheet, so they are safe to share.</span>
+          <span>Hide hardware addresses and device names in the checklist and the spreadsheet, so you can share it more freely. Addresses, makers and open ports are still in them.</span>
         </label>
         <button className="btn btn-accent mb-2 w-full" onClick={() => navigate("/report")}>
           Open the full security report

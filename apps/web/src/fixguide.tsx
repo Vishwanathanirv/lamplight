@@ -64,8 +64,9 @@ export function FirewallCommands({ port }: { port: number }) {
   ];
   return (
     <details className="mt-2 rounded-xl border border-line bg-panel-2 px-3 py-2">
-      <summary className="cursor-pointer text-[13.5px] font-semibold">Block port {port} on this computer</summary>
-      <p className="mt-2 text-[13px] text-muted">These stop other devices reaching it. The program still works on the computer itself.</p>
+      <summary className="cursor-pointer text-[13.5px] font-semibold">Block port {port}, on the device that has it</summary>
+      <p className="mt-2 text-[13px] font-semibold text-warn">Don't lock yourself out. If you reach this computer over SSH or remote desktop, make sure that is not the port you block.</p>
+      <p className="mt-1 text-[13px] text-muted">Run these on the device that shows this problem, not on the one you are reading this on. For a printer, camera or storage box, use its own settings instead. These stop other devices reaching the port. The program still works on the computer itself. They have not been run on your computer. Linux and Mac need sudo; Windows needs an administrator prompt.</p>
       {rows.map(([t, cmd]) => (
         <div key={t} className="mt-2.5">
           <div className="flex items-center justify-between gap-2">

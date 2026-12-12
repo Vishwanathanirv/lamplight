@@ -4,8 +4,14 @@ import type { Device, Port, Scan } from "./types";
 
 type El = { name: string; attrs: Record<string, string>; children: El[] };
 
+/** A numeric character reference, or the text itself when the number is not a real character. */
+function codePoint(e: string, whole: string): string {
+  const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1);
+  return Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
+}
+
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const unescape = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1)) : (ENT[e] ?? m)));
+const unescape = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === "#" ? codePoint(e, m) : (ENT[e] ?? m)));
 
 /** A scan file we refuse to read, with a short code so the app can say why. */
 export class ScanError extends Error {
@@ -19,7 +25,7 @@ export class ScanError extends Error {
 }
 
 /** What a scan file may hold. A real home has tens of devices, so these are far above any honest file. */
-export const LIMITS = { bytes: 24 * 1024 * 1024, depth: 48, devices: 4096, ports: 2048, text: 300, hints: 16 };
+export const LIMITS = { bytes: 8 * 1024 * 1024, elements: 150_000, depth: 48, devices: 4096, ports: 2048, text: 300, hints: 16 };
 
 /** Refuses files that carry entity or external definitions (the XML tricks used to read files or blow up memory). */
 function guardXml(xml: string) {
@@ -27,27 +33,55 @@ function guardXml(xml: string) {
   if (xml.includes("<!") && (/<!ENTITY/i.test(xml) || /<!DOCTYPE[^>]*(\[|SYSTEM|PUBLIC)/i.test(xml))) throw new ScanError("unsafe", "This XML defines entities or loads outside files, which a scan never does. It was not read.");
 }
 
+const TAG = /<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/y;
+const ATTR = /([\w:.-]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/g;
+
+/**
+ * Reads the XML in one pass, left to right. Comments, processing instructions, CDATA and the
+ * DOCTYPE are skipped by looking for their end once; a missing end stops the read instead of
+ * rescanning the rest of the file for every opener.
+ */
 export function parseXml(xml: string): El {
   guardXml(xml);
   const root: El = { name: "#root", attrs: {}, children: [] };
   const stack = [root];
-  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[^>]*>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
-  for (const m of xml.matchAll(re)) {
-    if (!m[2]) continue;
-    const [, close, name, attrText, selfClose] = m;
-    if (close) {
-      // Pop to the matching element; tolerate sloppy nesting.
-      const i = stack.map((e) => e.name).lastIndexOf(name);
-      if (i > 0) stack.length = i;
-      continue;
-    }
-    const attrs: Record<string, string> = {};
-    for (const a of attrText.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]] = unescape(a[2] ?? a[3] ?? "");
-    const el: El = { name, attrs, children: [] };
-    stack[stack.length - 1].children.push(el);
-    if (!selfClose) {
-      stack.push(el);
-      if (stack.length > LIMITS.depth) throw new ScanError("too-deep", "This XML is nested far deeper than any scan. It was not read.");
+  const unfinished = () => new ScanError("not-a-scan", "This XML is cut off or broken, so it was not read.");
+  let count = 0;
+  let i = xml.indexOf("<");
+  while (i !== -1) {
+    const skipTo = (end: string) => {
+      const j = xml.indexOf(end, i + 1);
+      if (j === -1) throw unfinished();
+      i = xml.indexOf("<", j + end.length);
+    };
+    if (xml.startsWith("<!--", i)) skipTo("-->");
+    else if (xml.startsWith("<?", i)) skipTo("?>");
+    else if (xml.startsWith("<![CDATA[", i)) skipTo("]]>");
+    else if (xml.startsWith("<!", i)) skipTo(">");
+    else {
+      TAG.lastIndex = i;
+      const m = TAG.exec(xml);
+      if (!m) {
+        i = xml.indexOf("<", i + 1);
+        continue;
+      }
+      i = xml.indexOf("<", TAG.lastIndex);
+      const [, close, name, attrText, selfClose] = m;
+      if (close) {
+        // Pop to the matching element; tolerate sloppy nesting.
+        const k = stack.map((e) => e.name).lastIndexOf(name);
+        if (k > 0) stack.length = k;
+        continue;
+      }
+      if (++count > LIMITS.elements) throw new ScanError("too-many", "This XML has far more elements than any scan. It was not read.");
+      const attrs: Record<string, string> = {};
+      for (const a of attrText.matchAll(ATTR)) attrs[a[1]] = unescape(a[2] ?? a[3] ?? "");
+      const el: El = { name, attrs, children: [] };
+      stack[stack.length - 1].children.push(el);
+      if (!selfClose) {
+        stack.push(el);
+        if (stack.length > LIMITS.depth) throw new ScanError("too-deep", "This XML is nested far deeper than any scan. It was not read.");
+      }
     }
   }
   return root;
@@ -89,7 +123,7 @@ export function parseNmap(xml: string): Scan {
     const devtype = kids(kid(h, "ports"), "port")
       .map((p) => kid(p, "service")?.attrs.devicetype)
       .find(Boolean);
-    devices.push({ ip, mac: macEl?.attrs.addr?.toUpperCase(), vendor: macEl?.attrs.vendor, hostname, os, ports, hints: devtype ? [devtype] : undefined });
+    devices.push({ ip, mac: macEl?.attrs.addr?.toUpperCase(), vendor: clean(macEl?.attrs.vendor), hostname: clean(hostname), os: clean(os), ports, hints: devtype ? [clean(devtype)!] : undefined });
   }
   const finished = kid(kid(run, "runstats"), "finished")?.attrs.time;
   const args = run.attrs.args ?? "";
@@ -111,7 +145,7 @@ export function parseArp(text: string): Scan {
       .map((b) => b.padStart(2, "0"))
       .join(":")
       .toUpperCase();
-    if (norm === "FF:FF:FF:FF:FF:FF" || /^01:00:5E/.test(norm) || /^(224|239|255)\./.test(ip) || ip.endsWith(".255")) continue;
+    if (norm === "FF:FF:FF:FF:FF:FF" || /^01:00:5E/.test(norm) || /^(224|239|255)\./.test(ip)) continue;
     const host = line.match(/^\s*([a-z0-9][\w.-]*)\s+\(/i)?.[1];
     seen.set(ip, { ip, mac: norm, hostname: host && host !== "?" ? host : undefined, ports: [] });
   }
@@ -130,6 +164,71 @@ export function parseAny(text: string): Scan {
 }
 
 const str = (v: unknown, max = LIMITS.text) => (typeof v === "string" && v.length ? v.slice(0, max) : undefined);
+/** Caps length and drops control and direction-changing characters, so a name can't disguise itself or break a line. */
+const clean = (v: string | undefined, max = LIMITS.text) => {
+  if (!v) return undefined;
+  let s = "";
+  for (const ch of v) {
+    const c = ch.codePointAt(0)!;
+    const odd = c < 32 || c === 127 || c === 0x200e || c === 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+    s += odd ? " " : ch;
+  }
+  return s.trim().slice(0, max) || undefined;
+};
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const portNo = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 65535 ? v : undefined);
+const list = (v: unknown, max = 64): unknown[] => (Array.isArray(v) ? v.slice(0, max) : []);
+
+/** What a device told the scanner about itself, rebuilt field by field so nothing odd gets through. */
+function cleanDetails(v: unknown): Device["details"] {
+  if (!isObj(v)) return undefined;
+  const services = list(v.services, 32).map((s) => str(s, 80)).filter((s): s is string => !!s);
+  const nb = isObj(v.netbios) ? str(v.netbios.name, 40) : undefined;
+  const pr = isObj(v.probes) ? v.probes : undefined;
+  const rtsp = pr && isObj(pr.rtsp) && typeof pr.rtsp.open === "boolean" ? { open: pr.rtsp.open, path: str(pr.rtsp.path, 200) } : undefined;
+  return {
+    name: str(v.name),
+    model: str(v.model),
+    maker: str(v.maker),
+    services: services.length ? services : undefined,
+    netbios: nb ? { name: nb, group: isObj(v.netbios) ? str(v.netbios.group, 40) : undefined } : undefined,
+    web: list(v.web).flatMap((w) => {
+      const port = isObj(w) ? portNo(w.port) : undefined;
+      return isObj(w) && port ? [{ port, status: num(w.status), title: str(w.title), server: str(w.server), login: w.login === true }] : [];
+    }),
+    tls: list(v.tls).flatMap((w) => {
+      const port = isObj(w) ? portNo(w.port) : undefined;
+      return isObj(w) && port ? [{ port, subject: str(w.subject), issuer: str(w.issuer), expires: str(w.expires, 40), selfSigned: w.selfSigned === true }] : [];
+    }),
+    rtt: num(v.rtt),
+    probes: pr ? { rtsp, ftpAnon: pr.ftpAnon === true ? true : undefined, smb1: pr.smb1 === true ? true : undefined } : undefined,
+  };
+}
+
+/** The internet-side facts from the scanner, rebuilt the same way. */
+function cleanInternet(v: unknown): Scan["internet"] {
+  if (!isObj(v)) return undefined;
+  const wifi = isObj(v.wifi) && str(v.wifi.security, 60) ? { ssid: str(v.wifi.ssid, 40), security: str(v.wifi.security, 60)! } : undefined;
+  return {
+    routerMs: num(v.routerMs),
+    internetMs: num(v.internetMs),
+    jitterMs: num(v.jitterMs),
+    dnsMs: num(v.dnsMs),
+    nxdomainHijack: v.nxdomainHijack === true ? true : undefined,
+    externalIp: typeof v.externalIp === "string" && isIp(v.externalIp) ? v.externalIp : undefined,
+    mappings: list(v.mappings, 256).flatMap((m) => {
+      if (!isObj(m)) return [];
+      const ext = portNo(m.externalPort);
+      const int = portNo(m.internalPort);
+      return ext && int && typeof m.client === "string" && isIp(m.client)
+        ? [{ protocol: m.protocol === "UDP" ? ("UDP" as const) : ("TCP" as const), externalPort: ext, internalPort: int, client: m.client, description: str(m.description, 80), enabled: m.enabled === false ? false : undefined, lease: num(m.lease) }]
+        : [];
+    }),
+    wifi,
+  };
+}
+
 const MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i;
 
 /**
@@ -156,13 +255,13 @@ export function parseScanJson(text: string): Scan {
     const mac = typeof raw.mac === "string" && MAC.test(raw.mac) ? raw.mac.toUpperCase() : undefined;
     const zone = raw.zone === "main" || raw.zone === "guest" || raw.zone === "iot" ? raw.zone : undefined;
     const hints = Array.isArray(raw.hints) ? raw.hints.map((h) => str(h)).filter((h): h is string => !!h).slice(0, LIMITS.hints) : undefined;
-    const details = raw.details && typeof raw.details === "object" && !Array.isArray(raw.details) ? ({ ...(raw.details as object) } as Device["details"]) : undefined;
+    const details = cleanDetails(raw.details);
     devices.push({ ip: raw.ip, mac, zone, vendor: str(raw.vendor), hostname: str(raw.hostname), os: str(raw.os), ports, hints, details });
   }
   const at = typeof j.at === "string" && !Number.isNaN(Date.parse(j.at)) ? j.at : new Date().toISOString();
   const source = j.source === "nmap" || j.source === "arp" ? j.source : "lamplight";
   const gateway = typeof j.gateway === "string" && isIp(j.gateway) ? j.gateway : undefined;
-  const internet = j.internet && typeof j.internet === "object" && !Array.isArray(j.internet) ? ({ ...(j.internet as object) } as Scan["internet"]) : undefined;
+  const internet = cleanInternet(j.internet);
   return { at, source, network: str(j.network, 43), gateway, devices: devices.sort(byIp), internet };
 }
 

@@ -6,7 +6,7 @@ import "@fontsource-variable/red-hat-mono";
 import "./index.css";
 import { blastRadius, KIND_NAME, ringOf, SEVERITY_RANK, ZONE_NAME, type DeviceReport, type Severity } from "@lamplight/core";
 import { DeviceSheet } from "./device";
-import { displayName, issueKey, keyOf, toggleDone, useDone, useHardening, useHome, usePlaces, usePresence, useZones } from "./lib";
+import { displayName, getDone, issueKey, keyOf, toggleDone, useDone, useHardening, useHome, usePlaces, usePresence, useZones } from "./lib";
 import { dismiss, EVENT_TEXT, resume, useLive } from "./live";
 import { eventDetail, LiveSheet, TONE } from "./livesheet";
 import { Palette, type Action } from "./palette";
@@ -168,7 +168,10 @@ function App() {
         search.current?.blur();
         return;
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing || e.metaKey || e.ctrlKey || e.altKey || help) {
+        if (help && e.key === "?") setHelp(false);
+        return;
+      }
       const key = e.key.toLowerCase();
       if (e.key === "/") {
         e.preventDefault();
@@ -188,7 +191,8 @@ function App() {
         const dev = report.devices.find((d) => d.ip === sel);
         if (!dev) return;
         const todo = dev.issues.filter((i) => i.severity !== "info");
-        const target = todo.find((i) => !done[issueKey(keyOf(dev), i)]) ?? todo[0];
+        const now = getDone();
+        const target = todo.find((i) => !now[issueKey(keyOf(dev), i)]) ?? todo[0];
         if (target) toggleDone(issueKey(keyOf(dev), target));
       }
     };
@@ -265,12 +269,12 @@ function App() {
       aria-checked={isolate}
       onClick={() => setIsolate(!isolate)}
       className={`flex shrink-0 items-center gap-2.5 self-start rounded-full border px-3 py-1.5 text-left text-[13.5px] font-semibold shadow-[var(--shadow)] backdrop-blur ${isolate ? "border-ok bg-[var(--chip)] text-ok" : "border-line bg-[var(--chip)] text-ink"}`}
-      title="Pretend every smart gadget and unknown device is on its own network, and see what changes"
+      title="Simulation only. Pretends every smart gadget and unknown device is on its own network. Your network is unchanged."
     >
       <span className={`relative h-[18px] w-8 rounded-full ${isolate ? "bg-ok" : "bg-faint"}`} aria-hidden>
         <span className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-panel transition-[left]" style={{ left: isolate ? 16 : 2 }} />
       </span>
-      Keep gadgets apart
+      What if: keep gadgets apart
     </button>
   );
   const chips = (
@@ -338,7 +342,7 @@ function App() {
           <div className="glass rise w-full max-w-sm rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-baseline justify-between">
               <h2 className="text-[1.15rem] font-bold">Keys</h2>
-              <button className="text-[13.5px] font-semibold text-accent" onClick={() => setHelp(false)}>
+              <button autoFocus className="text-[13.5px] font-semibold text-accent" onClick={() => setHelp(false)}>
                 Close
               </button>
             </div>

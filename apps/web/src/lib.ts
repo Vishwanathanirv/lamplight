@@ -54,6 +54,8 @@ const done = store<Record<string, number>>("lamplight-done-v1", {});
 
 export const issueKey = (deviceKey: string | undefined, i: { id: string; port?: number }) => `${deviceKey ?? "network"}|${i.id}|${i.port ?? ""}`;
 export const useDone = () => done.use();
+/** The ticked-off problems right now, for key presses that arrive faster than a redraw. */
+export const getDone = () => done.get();
 export function toggleDone(key: string) {
   const cur = { ...done.get() };
   if (cur[key]) delete cur[key];
@@ -181,6 +183,8 @@ export function useZones(devices: DeviceReport[]) {
   const zones = useMemo(() => (isolate ? isolateGadgets(devices, chosen) : chosen), [devices, chosen, isolate]);
   return {
     zones,
+    /** What you chose, without the what-if. */
+    chosen,
     isolate,
     setIsolate: (v: boolean) => isolation.set(v),
     setZone(key: string, z: Zone | null) {

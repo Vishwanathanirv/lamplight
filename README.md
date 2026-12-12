@@ -7,10 +7,10 @@ Live: https://home-network-guardian.vercel.app (three simulated networks)
 ## What it does
 
 - Puts the router in the middle and every device on a ring: yours, gadgets and shared devices, or to identify
-- Shows what a taken-over device could reach, and what changes if gadgets move to their own network
+- Shows what a taken-over device could reach, assumed from the usual router rules, and a what-if for moving gadgets to their own network
 - Flags open cameras, Telnet, old file sharing, UPnP doors to the internet, and dev tools left open on a laptop: Docker, Redis, Ollama, Jupyter, SSH
 - Treats a private Wi-Fi address as normal, not as an intruder
-- Gives steps for Airtel Xstream, JioFiber, TP-Link, ASUS, Netgear and UniFi, and firewall commands for Windows, ufw, nftables and macOS pf
+- Gives router steps for Airtel Xstream, JioFiber, TP-Link, ASUS, Netgear and UniFi (menu names change between firmware versions), and firewall commands for Windows, ufw, nftables and macOS pf
 - Confirms the worst problems with read-only checks. Version-based CVE matches are marked possible
 - Compares two scans to show who joined and what was fixed
 - Reads the scanner's file, `nmap -oX` XML, `arp -a` and router lease lists. Files that define XML entities or are huge are refused

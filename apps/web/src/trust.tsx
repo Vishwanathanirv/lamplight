@@ -91,7 +91,7 @@ export function TrustMap({
             </text>
             {ring === 2 && (
               <text x={C + (r + 38) * Math.cos(rad(GAP_CENTRE)) - 8} y={C + (r + 38) * Math.sin(rad(GAP_CENTRE)) + 32} textAnchor="end" className="maplabel" fontSize={12.5} fill={mixed ? "var(--risk)" : "var(--ok)"}>
-                {mixed ? "on the same network as your devices" : "kept apart from your devices"}
+                {mixed ? "on the same network as your devices" : "kept apart (assumed)"}
               </text>
             )}
           </g>
@@ -133,6 +133,7 @@ export function TrustMap({
             style={{ ["--tone" as string]: tone }}
             tabIndex={0}
             role="button"
+            aria-pressed={sel}
             data-device={d.ip}
             data-ring={ringOf(d, isNew(d))}
             aria-label={`${name}, ${count ? `${count} to fix` : "fine"}${isNew(d) ? ", new" : ""}${away(d) ? ", away" : ""}${zone !== "main" ? `, on the ${zone === "iot" ? "gadget" : "guest"} network` : ""}`}

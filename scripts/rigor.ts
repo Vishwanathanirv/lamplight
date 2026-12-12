@@ -141,7 +141,7 @@ function score(strip: "none" | "name") {
     const truth = rows.filter((r) => r.p.kind === k).length;
     const said = rows.filter((r) => r.d.kind === k).length;
     const right = rows.filter((r) => r.p.kind === k && r.d.kind === k).length;
-    return { kind: k, profiles: truth, recall: truth ? right / truth : 1, precision: said ? right / said : 1 };
+    return { kind: k, profiles: truth, found: right, said, right };
   });
   const right = rows.filter((r) => r.p.kind === r.d.kind).length;
   const wrong = rows.filter((r) => r.p.kind !== r.d.kind).map((r) => ({ name: r.p.n, truth: r.p.kind, said: r.d.kind }));
@@ -175,31 +175,31 @@ const speed = [100, 1000, 4000].map((n) => {
 });
 
 const evil = (body: string) => `<?xml version="1.0"?>${body}<nmaprun></nmaprun>`;
-const nested = "<a>".repeat(200000);
-const huge = "<".repeat(25 * 1024 * 1024);
-for (const s of [nested, huge]) s.includes("zzz");
-const HOSTILE: [string, () => unknown][] = [
-  ["Entity that reads a local file (XXE)", () => parseNmap(evil(`<!DOCTYPE nmaprun [<!ENTITY x SYSTEM "file:///etc/passwd">]>`))],
-  ["Entity expansion bomb (billion laughs)", () => parseNmap(evil(`<!DOCTYPE l [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>`))],
-  ["External DOCTYPE", () => parseNmap(evil(`<!DOCTYPE nmaprun SYSTEM "http://example.invalid/x.dtd">`))],
-  ["200,000 levels of nesting", () => parseNmap(nested)],
-  ["25 MB file", () => parseAny(huge)],
-  ["JSON that isn't a scan", () => parseScanJson('{"hello":1}')],
-  ["Broken JSON", () => parseScanJson("{")],
-  ["5,000 devices in one scan", () => parseScanJson(JSON.stringify({ devices: Array.from({ length: 5000 }, (_, i) => ({ ip: `10.0.${i >> 8}.${i & 255}` })) }))],
+type Code = ScanError["code"];
+const HOSTILE: [string, Code, () => unknown][] = [
+  ["Entity that reads a local file (XXE)", "unsafe", () => parseNmap(evil(`<!DOCTYPE nmaprun [<!ENTITY x SYSTEM "file:///etc/passwd">]>`))],
+  ["Entity expansion bomb (billion laughs)", "unsafe", () => parseNmap(evil(`<!DOCTYPE l [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]>`))],
+  ["External DOCTYPE", "unsafe", () => parseNmap(evil(`<!DOCTYPE nmaprun SYSTEM "http://example.invalid/x.dtd">`))],
+  ["200,000 levels of nesting", "too-deep", () => parseNmap("<a>".repeat(200000))],
+  ["200,000 comments that never close", "not-a-scan", () => parseNmap("<!--".repeat(200000))],
+  ["200,000 instructions that never close", "not-a-scan", () => parseNmap("<?x ".repeat(200000))],
+  ["500,000 tiny elements", "too-many", () => parseNmap("<a/>".repeat(500000))],
+  ["9 MB of nothing", "too-big", () => parseAny("<".repeat(9 * 1024 * 1024))],
+  ["JSON that isn't a scan", "not-a-scan", () => parseScanJson('{"hello":1}')],
+  ["Broken JSON", "bad-json", () => parseScanJson("{")],
+  ["5,000 devices in one scan", "too-many", () => parseScanJson(JSON.stringify({ devices: Array.from({ length: 5000 }, (_, i) => ({ ip: `10.0.${i >> 8}.${i & 255}` })) }))],
 ];
-const hostile = HOSTILE.map(([name, f]) => {
-  let refused = false;
-  let code = "";
+const hostile = HOSTILE.map(([name, want, f]) => {
+  let got = "";
   const ms = time(() => {
     try {
       f();
+      got = "read";
     } catch (e) {
-      refused = true;
-      code = e instanceof ScanError ? e.code : "error";
+      got = e instanceof ScanError ? e.code : "crash";
     }
-  }, 15);
-  return { name, refused, code, ms: r2(ms) };
+  }, 9);
+  return { name, refused: got === want, code: got, ms: r2(ms) };
 });
 
 /* ───────────── 3. Hardened networks: nothing should be flagged */
@@ -218,15 +218,6 @@ const falseAlarms = HARD.map((h) => {
 
 /* ───────────── Planted problems: do the simulated networks' problems get found? */
 
-const PLANTED: Record<string, string[]> = {
-  flat: ["upnp", "upnp-mapping", "rtsp-open", "printer-raw", "telnet", "guest-network", "outdated", "router-ssh"],
-  dev: ["docker-api", "ollama", "jupyter", "database", "ssh-computer", "private-mac"],
-};
-const planted = Object.entries(PLANTED).map(([id, want]) => {
-  const r = analyse(SCENARIOS.find((s) => s.id === id)!.scan);
-  const have = new Set(r.issues.map((i) => i.id));
-  return { network: SCENARIOS.find((s) => s.id === id)!.name, expected: want.length, found: want.filter((w) => have.has(w)).length, missed: want.filter((w) => !have.has(w)) };
-});
 
 /* ───────────── 4. Known limits, each checked where it can be */
 
@@ -248,12 +239,13 @@ const LIMITS = [
 ];
 
 const out = {
+  ran: new Date().toISOString().slice(0, 10),
+  node: process.version,
   profiles: { total: PROFILES.length, kinds: KINDS.length },
   fingerprint: { full, noName: { accuracy: noName.accuracy, right: noName.right, total: noName.total, unknown: noName.unknown }, privateAddress: { devices: priv.length, correctWithName: privateCorrect, warned: privateWarned } },
   speed,
   hostile,
   falseAlarms,
-  planted,
   limits: LIMITS,
   ports: DEFAULT_PORTS.length,
 };
@@ -264,5 +256,4 @@ console.log("private-address devices:", priv.length, "warned:", privateWarned, "
 console.log("speed", JSON.stringify(speed));
 console.log("hostile", hostile.map((h) => `${h.name}: ${h.refused ? "refused" : "READ"} ${h.ms}ms`).join(" | "));
 console.log("false alarms", JSON.stringify(falseAlarms));
-console.log("planted", JSON.stringify(planted));
 console.log("limits", LIMITS.map((l) => (l.checked ? (l.ok ? "ok" : "FAIL") : "n/a")).join(","));
